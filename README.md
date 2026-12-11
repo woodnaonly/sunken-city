@@ -42,3 +42,12 @@
 - `dist/沉城-SunkenCity.html` — 单文件全内联可玩构建产物
 - `docs/沉城-玩法设计定稿与优化说明-v1.0.md` — v0.9 痛点修正与 v1.0 系统数值定稿说明
 - `CREDITS_OPEN_SOURCE.md` — 12 套 CC0 / MIT 开源美术包完整来源与许可证清单
+
+## Android 原生外壳构建 (API 26–36 · R8 混淆极限压缩版 ~860 KB)
+
+`android/` 目录包含完整的 Android 16 (API 36) Gradle 工程（`AppCompatActivity` + `WindowCompat` 全面屏挖孔安全区适配 + `WebViewAssetLoader` 离线安全源加载 + `R8 minifyEnabled & shrinkResources` + `Robolectric` 跨版本桌面图标与生命周期单元测试）：
+
+```bash
+cd android
+gradle testDebugUnitTest assembleRelease
+```
