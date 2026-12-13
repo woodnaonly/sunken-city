@@ -2705,7 +2705,8 @@
           if (dx !== 0) {
             p.face = dx > 0 ? 1 : -1;
             const prevX = sk.x;
-            sk.x = Math.max(250, Math.min(1878, sk.x + dx * 158 * dt));
+            const minSkiffX = sk.fromMothership ? 645 : 250;
+            sk.x = Math.max(minSkiffX, Math.min(1878, sk.x + dx * 158 * dt));
             sk.vx = (sk.x - prevX) / Math.max(0.001, dt);
           } else {
             p.face = 1;
@@ -2720,7 +2721,7 @@
             triggerPirateApproach();
           }
 
-          const canDockBackToMother = sk.fromMothership && sk.x <= 595;
+          const canDockBackToMother = sk.fromMothership && sk.x <= 685;
           state.nearPrompt = {
             worldX: p.x, worldY: p.y - 88,
             label: canDockBackToMother
@@ -3552,7 +3553,7 @@
                 populateSeaLootAndFish(sb.regionThemeKey);
                 state.skiff.aboard = true;
                 state.skiff.fromMothership = true;
-                state.skiff.x = 610;
+                state.skiff.x = 695;
                 state.skiff.localX = -132;
                 state.skiff.steering = true;
                 state.cameraX = 0;
@@ -3654,11 +3655,14 @@
               const nScrap = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap');
               const nCirc = countItemInSlots(state.pocket, 'circuit') + countItemInSlots(state.shipHoldSlots, 'circuit');
               const nBass = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass');
+              const canFilter = nScrap >= 2 && nCirc >= 1;
+              const canJerky = nBass >= 1;
+              const canChart = nScrap >= 3;
               startDialogue(
                 [{ speaker: '三七', bust: 2, text: `第4舱段的【废钢精密合成台】就绪（当前废钢:${nScrap} 电路:${nCirc} 海鲈鱼:${nBass}），要加工哪件物资？` }],
                 [
                   {
-                    label: '合成【铜网净水滤芯】(耗 2废钢 + 1旧电路，售价24水币)',
+                    label: `${canFilter ? '✅' : '🔒'} 合成【铜网净水滤芯】(耗 2废钢 + 1旧电路，售价24水币)`, 
                     onPick: () => {
                       if (nScrap >= 2 && nCirc >= 1) {
                         consumeFromPocketOrHold('scrap', 2); consumeFromPocketOrHold('circuit', 1);
@@ -3669,7 +3673,7 @@
                     }
                   },
                   {
-                    label: '快烘【晒制咸鱼干×2】(耗 1银鳞海鲈鱼)',
+                    label: `${canJerky ? '✅' : '🔒'} 快烘【晒制咸鱼干×2】(耗 1银鳞海鲈鱼)`,
                     onPick: () => {
                       if (nBass >= 1) {
                         consumeFromPocketOrHold('bass', 1);
@@ -3680,7 +3684,7 @@
                     }
                   },
                   {
-                    label: '锻造【防水海图密封筒】(耗 3废钢板，售价30水币)',
+                    label: `${canChart ? '✅' : '🔒'} 锻造【防水海图密封筒】(耗 3废钢板，售价30水币)`,
                     onPick: () => {
                       if (nScrap >= 3) {
                         consumeFromPocketOrHold('scrap', 3);
@@ -4561,6 +4565,27 @@
           ctx.textAlign = 'center';
           ctx.fillText('⚓ 双人起始船（左靠返航）', tagX, tagY + 12);
         }
+        // Compact riveted Outer-Sea Excursion Regional Status Plaque (top-center, y=54..80)
+        const thInfo = REGION_THEMES[themeKey] || REGION_THEMES.shallows;
+        const leftLoot = state.floatingLoots.filter((fl) => !fl.used).length;
+        const leftFish = state.fishSchools.filter((fs) => !fs.used).length;
+        const allCleared = leftLoot === 0 && leftFish === 0;
+        const rx = 290, ry = 54, rw = 380, rh = 26;
+        ctx.fillStyle = 'rgba(15, 22, 31, 0.88)';
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.fillStyle = allCleared ? '#34d399' : '#d9a441';
+        ctx.fillRect(rx, ry, 3, 3); ctx.fillRect(rx + rw - 3, ry, 3, 3);
+        ctx.fillRect(rx, ry + rh - 3, 3, 3); ctx.fillRect(rx + rw - 3, ry + rh - 3, 3, 3);
+        ctx.fillStyle = allCleared ? '#6ee7b7' : '#fde68a';
+        ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          allCleared
+            ? `✅ ${thInfo.name} · 物资已清空，左靠母船返航`
+            : `🧭 ${thInfo.name} · 待打捞 ${leftLoot} | 鱼群 ${leftFish}`,
+          rx + rw / 2,
+          ry + 17
+        );
       }
 
       // Mid-Center Player Skiff
@@ -4626,7 +4651,7 @@
 
           if (state.fishingGame.active) {
             const fg = state.fishingGame;
-            const bw = 132, bh = 16;
+            const bw = 166, bh = 16;
             const bx = Math.max(12, Math.min(948 - bw, fx - Math.floor(bw / 2)));
             const by = deckFootY - 122;
             ctx.fillStyle = '#0f1722';
@@ -4636,7 +4661,7 @@
             ctx.fillStyle = '#fde68a';
             ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('🎯 鱼标进绿/金区按 [E] 收竿', bx + bw / 2, by - 5);
+            ctx.fillText('🎯 绿/金区[E]收竿 · [Esc]取消', bx + bw / 2, by - 5);
             ctx.fillStyle = '#1e293b';
             ctx.fillRect(bx, by, bw, bh);
             ctx.fillStyle = '#10b981';
