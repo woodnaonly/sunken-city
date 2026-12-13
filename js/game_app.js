@@ -1,2985 +1,4494 @@
 (function () {
-  'use strict';
-
-  const ASSETS = window.OPEN_SOURCE_ASSETS || { meta: [], sprites: {} };
-  const GD = window.GAME_DATA;
-  const SC = window.SimCore;
-  const SFX = window.SoundEngine;
-
-  // Preload Image cache for all 152 open-source pixel sprites
-  const IMG = {};
-  function preloadSprites() {
-    const sp = ASSETS.sprites || {};
-    Object.keys(sp).forEach((key) => {
-      const im = new Image();
-      im.src = sp[key];
-      IMG[key] = im;
-    });
-  }
-
-  function clamp(v, min, max) {
-    return Math.max(min, Math.min(max, v));
-  }
-
-  function randRange(a, b) {
-    return a + Math.random() * (b - a);
-  }
-
-  function pickRandom(arr) {
-    if (!arr || !arr.length) return null;
-    return arr[Math.floor(Math.random() * arr.length)];
-  }
-
-  // Map room types to open-source device sprites & labels
-  const ROOM_VISUALS = {
-    helm_engine: { sprite: 'device_helm', label: '舵轮引擎', partTag: 'ENGINE_SAIL' },
-    bilge_pump: { sprite: 'device_pump', label: '底舱排泵', partTag: 'WATERLINE_HULL' },
-    water_distiller: { sprite: 'device_distiller', label: '蒸馏制水', partTag: 'CARGO_HOLD' },
-    algae_oxy_vat: { sprite: 'device_algae_vat', label: '微藻制氧', partTag: 'CARGO_HOLD' },
-    soil_seedbed: { sprite: 'crop_mature', label: '泥土苗床', partTag: 'CARGO_HOLD' },
-    relic_lab: { sprite: 'device_research_desk', label: '旧世研究', partTag: 'CARGO_HOLD' },
-    harpoon_cannon: { sprite: 'cannon_side', label: '鱼叉火炮', partTag: 'CANNON_BAY' },
-    armored_cargo: { sprite: 'prop_crate_salvage', label: '加固货舱', partTag: 'WATERLINE_HULL' },
-    med_decompression: { sprite: 'device_bunk', label: '医疗减压', partTag: 'CARGO_HOLD' },
-    slag_net_rack: { sprite: 'collection_net', label: '集渣网架', partTag: 'CARGO_HOLD' }
-  };
-
-  const CREW_SPRITE_MAP = {
-    ah_che: ['crew_gill_mutant_1', 'crew_gill_mutant_2'],
-    old_anchor_han: ['crew_captain_1', 'crew_captain_2'],
-    spark_lin: ['crew_mechanic_1', 'crew_mechanic_2'],
-    aunt_moss: ['crew_botanist_1', 'crew_botanist_2'],
-    mr_ink: ['crew_scholar_1', 'crew_scholar_2'],
-    ironjaw_rek: ['crew_gunner_1', 'crew_gunner_2'],
-    foam: ['crew_gill_swimmer', 'crew_gill_mutant_2'],
-    clockmaker_noah: ['crew_hazmat_1', 'crew_hazmat_2']
-  };
-
-  // Core Game State
-  const STATE = {
-    mode: 'SHIP', // 'SHIP' | 'DIVE' | 'SKIFF' | 'BATTLE' | 'BOARDING'
-    dayCycle: 1,
-    worldX: 180, // 0 .. 4650m (4600m = Emergent Mountaintop Dryland)
-    sailInput: 0, // -1 west, 0 anchored, +1 east
-    weather: 'clear', // 'clear' | 'fog' | 'storm'
-    weatherTimer: 65,
-    pursuitHeat: 12,
-    diveGearLevel: 1,
-    shipHullLevel: 2, // Start with readable 3x3 (3 cols x 3 layers) ark cutaway!
-    unlockedMutations: [],
-    mutationScore: 0,
-    atollRejection: 0,
-    unlockedBlueprints: ['helm_engine', 'bilge_pump', 'water_distiller', 'algae_oxy_vat', 'harpoon_cannon', 'armored_cargo'],
-    resources: {
-      water: 9,
-      crops: 6,
-      soil: 2,
-      scrap: 28,
-      fuel: 6,
-      paper: 2,
-      lore: 5
-    },
-    unwashedSalvage: [], // Oily items awaiting wash or dirty sale
-    storedRelics: [], // Intact/damaged items awaiting Relic Lab research
-    cluesFound: {
-      survivor_oral: false,
-      relic_rubbing: false,
-      abyss_log: false
-    },
-    clueTexts: [],
-    roster: [],
-    installedRooms: {}, // key "r_c" -> { roomId, level }
-    hasSlagNet: false,
-    slagNetDamaged: false,
-    drylandReached: false,
-    endlessMode: false,
-    // Live mode controllers
-    playerVessel: null,
-    diveCtrl: null,
-    skiffCtrl: null,
-    battleCtrl: null,
-    activeEncounterSpot: null, // Nearby world POI on surface
-    worldPOIs: [],
-    boardingCtx: null,
-    anchorDilemmaOpen: false,
-    fishShoals: [],
-    particles: [],
-    camera: { x: 180, y: 0, zoom: 1 },
-    keys: {},
-    dpad: { up: false, down: false, left: false, right: false, sprint: false },
-    mouse: { x: 0, y: 0, worldX: 0, worldY: 0, down: false },
-    animTime: 0,
-    activeShopTab: 'rooms'
-  };
-
-  // Toast notification helper (replaces blocked alert())
-  function showToast(msg, kind = 'info') {
-    const stack = document.getElementById('toast-stack');
-    if (!stack) return;
-    const el = document.createElement('div');
-    el.className = 'toast-item ' + kind;
-    el.textContent = msg;
-    stack.appendChild(el);
-    while (stack.children.length > 4) {
-      stack.removeChild(stack.firstChild);
-    }
-    setTimeout(() => {
-      if (el.parentNode) el.parentNode.removeChild(el);
-    }, 4200);
-  }
-
-  function getZoneAt(x) {
-    const zones = GD.ZONES;
-    for (let i = 0; i < zones.length; i++) {
-      if (x >= zones[i].xMin && x <= zones[i].xMax) return zones[i];
-    }
-    return zones[zones.length - 1];
-  }
-
-  function getDepthBandAt(depthM) {
-    const bands = GD.DEPTH_BANDS;
-    for (let i = 0; i < bands.length; i++) {
-      if (depthM >= bands[i].yMin && depthM <= bands[i].yMax) return bands[i];
-    }
-    return bands[bands.length - 1];
-  }
-
-  function countClues() {
-    return (STATE.cluesFound.survivor_oral ? 1 : 0) +
-           (STATE.cluesFound.relic_rubbing ? 1 : 0) +
-           (STATE.cluesFound.abyss_log ? 1 : 0);
-  }
-
-  function getDiveGearSpec() {
-    const list = GD.UPGRADES.diveGear;
-    return list[clamp(STATE.diveGearLevel - 1, 0, list.length - 1)];
-  }
-
-  function getHullSpec() {
-    const list = GD.UPGRADES.shipHull;
-    return list[clamp(STATE.shipHullLevel - 1, 0, list.length - 1)];
-  }
-
-  function hasMutation(modId) {
-    return STATE.unlockedMutations.includes(modId);
-  }
-
-  // Initialize Player Ship GridVessel & Starting Crew
-  function initNewVoyage() {
-    STATE.mode = 'SHIP';
-    STATE.dayCycle = 1;
-    STATE.worldX = 180;
-    STATE.sailInput = 0;
-    STATE.weather = 'clear';
-    STATE.weatherTimer = 65;
-    STATE.pursuitHeat = 12;
-    STATE.diveGearLevel = 1;
-    STATE.shipHullLevel = 2;
-    STATE.unlockedMutations = [];
-    STATE.mutationScore = 0;
-    STATE.atollRejection = 0;
-    STATE.resources = { water: 9, crops: 6, soil: 2, scrap: 28, fuel: 6, paper: 2, lore: 5 };
-    STATE.unwashedSalvage = [];
-    STATE.storedRelics = [];
-    STATE.cluesFound = { survivor_oral: false, relic_rubbing: false, abyss_log: false };
-    STATE.clueTexts = [];
-    STATE.hasSlagNet = false;
-    STATE.slagNetDamaged = false;
-    STATE.drylandReached = false;
-    STATE.endlessMode = false;
-
-    // Starting Crew from GAME_DATA
-    STATE.roster = GD.CREW_POOL.filter((c) => c.startingCrew).map((c) => JSON.parse(JSON.stringify(c)));
-    // Also add Spark Lin (Mechanic) so players immediately experience 3-crew station management!
-    const spark = GD.CREW_POOL.find((c) => c.id === 'spark_lin');
-    if (spark && !STATE.roster.some((r) => r.id === spark.id)) {
-      STATE.roster.push(JSON.parse(JSON.stringify(spark)));
-    }
-
-    // Default 3x3 readable cutaway layout
-    STATE.installedRooms = {
-      '0_0': { roomId: 'harpoon_cannon', level: 1 },
-      '0_2': { roomId: 'helm_engine', level: 1 },
-      '1_0': { roomId: 'water_distiller', level: 1 },
-      '1_1': { roomId: 'relic_lab', level: 1 },
-      '1_2': { roomId: 'algae_oxy_vat', level: 1 },
-      '2_0': { roomId: 'armored_cargo', level: 1 },
-      '2_1': { roomId: 'bilge_pump', level: 1 },
-      '2_2': { roomId: 'armored_cargo', level: 1 }
+    // ============================================================================
+    // 1. ASSET MANIFEST (True 320x180 Pixel-Resynthesized CGs, Dave-Grade Dive Assets & Calibrated 0° Ship Tiles)
+    // ============================================================================
+    const ASSET_PATHS = {
+      titleBg: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.titleBg) || "assets/v5_rpg/v5_px_title.png",
+      cg1World: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.cg1World) || "assets/v5_rpg/v5_px_cg1_world.png",
+      cg2Biolab: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.cg2Biolab) || "assets/v5_rpg/v5_px_cg2_biolab.png",
+      cg3Escape: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.cg3Escape) || "assets/v5_rpg/v5_px_cg3_escape.png",
+      cg4Trawl: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.cg4Trawl) || "assets/v5_rpg/v5_px_cg4_trawl.png",
+      cg5Atoll: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.cg5Atoll) || "assets/v5_rpg/v5_px_cg5_atoll.png",
+      cg6Brig: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.cg6Brig) || "assets/v5_rpg/v5_px_cg6_brig.png",
+      seaChartMap: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.seaChartMap) || "assets/v5_rpg/v5_px_sea_chart.png",
+      bgOnshoreLab: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.bgOnshoreLab) || "assets/v5_rpg/v5_px_bg_lab.png",
+      bgPirateBrig: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.bgPirateBrig) || "assets/v5_rpg/v5_px_bg_brig.png",
+      labBunkerExt: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.labBunkerExt) || "assets/v5_rpg/v5_lab_bunker_ext.png",
+      patrolBoatSurf: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.patrolBoatSurf) || "assets/v5_rpg/v5_patrol_boat_surface.png",
+      clamBubbleVent: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.clamBubbleVent) || "assets/v5_rpg/v5_underwater_clam_vent.png",
+      reefCliffBlock: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.reefCliffBlock) || "assets/v5_rpg/v5_underwater_reef_cliff.png",
+      xiaoxi: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.xiaoxi) || "assets/v5_rpg/sc3q_sc2_xiaoxi_26.png",
+      sanqi: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.sanqi) || "assets/v5_rpg/sc3q_sc2_sanqi_26.png",
+      sanqiTanktop: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.sanqiTanktop) || "assets/v5_rpg/v4_sanqi_tanktop_26.png",
+      sanqiTankSwim: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.sanqiTankSwim) || "assets/v5_rpg/v4_sanqi_tanktop_swim.png",
+      sanqiCaged: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.sanqiCaged) || "assets/v5_rpg/v4_sanqi_caged.png",
+      xiaoxiBedQuilt: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.xiaoxiBedQuilt) || "assets/v5_rpg/v4_xiaoxi_bed_quilt_overlay.png",
+      pirBattleCrew: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.pirBattleCrew) || "assets/v5_rpg/v4_pirate_battle_crew.png",
+      npcs: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.npcs) || "assets/v5_rpg/sc3_npcs_6.png",
+      specialPoses: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.specialPoses) || "assets/v5_rpg/sc3_special_poses.png",
+      busts: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.busts) || "assets/v5_rpg/sc3_busts_9.png",
+      bustSanqiTanktop: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.bustSanqiTanktop) || "assets/v5_rpg/v5_bust_sanqi_tanktop.png",
+      fullPortraits: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.fullPortraits) || "assets/v5_rpg/sc3q_sc2_full_portraits_norm.png",
+      uiToolbar: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.uiToolbar) || "assets/v5_rpg/sc3_ui_toolbar_icons.png",
+      uiItems: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.uiItems) || "assets/v5_rpg/sc3_ui_item_icons.png",
+      uiHudPlate: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.uiHudPlate) || "assets/v5_rpg/sc3_ui_hud_plate.png",
+      uiPlaque: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.uiPlaque) || "assets/v5_rpg/sc3_ui_plaque.png",
+      walkableSkiff: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.walkableSkiff) || "assets/v5_rpg/sc3_walkable_skiff.png",
+      floatLoot5: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.floatLoot5) || "assets/v5_rpg/sc3_float_loot_5.png",
+      oceanBgMerch: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.oceanBgMerch) || "assets/v5_rpg/v4_ocean_bg_merchant.png",
+      oceanBgDerelict: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.oceanBgDerelict) || "assets/v5_rpg/v4_ocean_bg_derelict.png",
+      oceanBgRaft: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.oceanBgRaft) || "assets/v5_rpg/v4_ocean_bg_raft.png",
+      oceanFgReef: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.oceanFgReef) || "assets/v5_rpg/v4_ocean_fg_reef.png",
+      oceanFgGulls: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.oceanFgGulls) || "assets/v5_rpg/v4_ocean_fg_gulls.png",
+      parallaxRuins: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.parallaxRuins) || "assets/v5_rpg/sc3q_sc_parallax_ruins.png",
+      parallaxAtoll: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.parallaxAtoll) || "assets/v5_rpg/sc3q_sc_parallax_atoll.png",
+      tilePontoon: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.tilePontoon) || "assets/v5_rpg/sc2_tile_pontoon.png",
+      tileConcrete: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.tileConcrete) || "assets/v5_rpg/sc2_tile_concrete_steel.png",
+      tileCatwalk: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.tileCatwalk) || "assets/v5_rpg/sc2_tile_catwalk.png",
+      tileLadder: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.tileLadder) || "assets/v5_rpg/sc2_tile_ladder.png",
+      atollShop0: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.atollShop0) || "assets/v5_rpg/v4_atoll_shop_0deg.png",
+      atollTavern0: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.atollTavern0) || "assets/v5_rpg/v4_atoll_tavern_0deg.png",
+      atollBedroom0: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.atollBedroom0) || "assets/v5_rpg/v4_atoll_bedroom_0deg.png",
+      atollPlanters: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.atollPlanters) || "assets/v5_rpg/sc3_atoll_planters.png",
+      atollNotice: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.atollNotice) || "assets/v5_rpg/sc3_atoll_noticeboard.png",
+      propDistiller: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.propDistiller) || "assets/v5_rpg/sc2_prop_distiller.png",
+      propRebarNet: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.propRebarNet) || "assets/v5_rpg/sc2_prop_rebar_net.png",
+      propKelpLamp: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.propKelpLamp) || "assets/v5_rpg/sc2_prop_kelp_lamp.png",
+      pirSuperstruct: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.pirSuperstruct) || "assets/v5_rpg/v5_pirate_superstructure.png",
+      pirCannon: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.pirCannon) || "assets/v5_rpg/sc3_pir_cannon.png",
+      pirAmmo: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.pirAmmo) || "assets/v5_rpg/sc3_pir_ammo.png",
+      pirateHull: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.pirateHull) || "assets/v5_rpg/sc3q_sc2_pirate_hull.png",
+      pirateBurning: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.pirateBurning) || "assets/v5_rpg/sc3_pirate_burning.png",
+      flagL1: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.flagL1) || "assets/v5_rpg/sc2_flag_l1.png",
+      flagL2: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.flagL2) || "assets/v5_rpg/sc2_flag_l2.png",
+      pirCage: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.pirCage) || "assets/v5_rpg/sc3_pir_cage.png",
+      pirBollard: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.pirBollard) || "assets/v5_rpg/sc3_pir_bollard.png",
+      shipTileBow: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.shipTileBow) || "assets/v5_rpg/v5_tile_ship_bow.png",
+      shipTileStern: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.shipTileStern) || "assets/v5_rpg/v5_tile_ship_stern.png",
+      shipTileRail: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.shipTileRail) || "assets/v5_rpg/v5_tile_ship_rail.png",
+      shipTilePorthole: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.shipTilePorthole) || "assets/v5_rpg/v5_tile_cabin_porthole.png",
+      shipTileSteel: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.shipTileSteel) || "assets/v5_rpg/v5_tile_cabin_steel.png",
+      shipTileBeam: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.shipTileBeam) || "assets/v5_rpg/v5_tile_deck_beam.png",
+      shipTileBulkhead: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.shipTileBulkhead) || "assets/v5_rpg/v5_tile_bulkhead.png",
+      propOpenHelm: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.propOpenHelm) || "assets/v5_rpg/v5_prop_open_helm.png",
+      propBunk2: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.propBunk2) || "assets/v5_rpg/v5_prop_bunk2.png",
+      propDistStove: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.propDistStove) || "assets/v5_rpg/v5_prop_distiller_stove.png",
+      propSteelLocker: (window.V5_RPG_ASSETS && window.V5_RPG_ASSETS.propSteelLocker) || "assets/v5_rpg/v5_prop_steel_locker.png",
     };
 
-    rebuildPlayerVessel();
-    generateWorldPOIs();
-    saveProgress();
-    updateTopHUD();
-    renderBottomDock();
-  }
+    const IMAGES = {};
+    let loadedCount = 0;
+    const totalAssets = Object.keys(ASSET_PATHS).length;
 
-  function rebuildPlayerVessel() {
-    const cols = Math.max(3, getHullSpec().stats.gridCols || 3);
-    const oldWater = {};
-    const oldBreach = {};
-    if (STATE.playerVessel) {
-      for (let r = 0; r < STATE.playerVessel.rows; r++) {
-        for (let c = 0; c < STATE.playerVessel.cols; c++) {
-          const cell = STATE.playerVessel.getCell(r, c);
-          if (cell) {
-            oldWater[r + '_' + c] = cell.waterLevel;
-            oldBreach[r + '_' + c] = cell.breach;
+    // ============================================================================
+    // 2. WEB AUDIO SYNTHESIZER
+    // ============================================================================
+    const Sound = {
+      ctx: null,
+      muted: false,
+      unlock() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      },
+      tone(freq, dur = 0.06, type = 'triangle', gainVal = 0.05, slideTo = null) {
+        if (this.muted || !this.ctx) return;
+        try {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+          g.gain.setValueAtTime(gainVal, now);
+          g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + dur);
+        } catch (_) {}
+      },
+      step() { this.tone(168, 0.032, 'triangle', 0.024, 104); },
+      climb() { this.tone(240, 0.038, 'square', 0.02, 166); },
+      talk() { this.tone(435, 0.045, 'sine', 0.034, 520); },
+      loot() { this.tone(520, 0.09, 'triangle', 0.055, 820); },
+      splash() { this.tone(185, 0.24, 'sawtooth', 0.075, 58); },
+      bubble() { this.tone(480, 0.07, 'sine', 0.035, 760); },
+      alarm() { this.tone(620, 0.15, 'sawtooth', 0.045, 360); },
+      cannon() { this.tone(110, 0.36, 'sawtooth', 0.13, 32); },
+      boom() { this.tone(78, 0.48, 'sawtooth', 0.15, 24); }
+    };
+
+    // ============================================================================
+    // 3. GAME DATABASES (Items, Regional Water Palettes, 320x180 Animated Pixel CGs, Sea Map)
+    // ============================================================================
+    const ITEMS_DB = {
+      water:   { id: 'water',   icon: 0,  name: '纯净淡水壶',   price: 12, stamina: 15, desc: '蒸馏或集雨所得淡水，饮用恢复15点体力。' },
+      scrap:   { id: 'scrap',   icon: 1,  name: '铆接废钢板',   price: 6,  stamina: 0,  desc: '旧世船壳拆解钢板，用于瓦片扩建双人船舱段与建造花盆。' },
+      soil:    { id: 'soil',    icon: 2,  name: '密封黑泥土罐', price: 35, stamina: 0,  desc: '汪洋纪元硬通货，可在船甲板自建育苗盆种菜。' },
+      seeds:   { id: 'seeds',   icon: 3,  name: '活性菜种包',   price: 25, stamina: 0,  desc: '耐盐绿叶菜种，需配合育苗铁盆播撒。' },
+      bass:    { id: 'bass',    icon: 4,  name: '银鳞海鲈鱼',   price: 14, stamina: 0,  desc: '浅滩鲜鱼，可在环礁卖钱、晒鱼干或在主船小灶熬汤。' },
+      snapper: { id: 'snapper', icon: 5,  name: '铁甲红鲷鱼',   price: 22, stamina: 0,  desc: '深水肥美红鲷，杂货铺高价收购。' },
+      jerky:   { id: 'jerky',   icon: 6,  name: '晒制咸鱼干',   price: 18, stamina: 28, desc: '环礁晒鱼台加工口粮，点击下方随身栏直接食用+28体力。' },
+      filter:  { id: 'filter',  icon: 7,  name: '铜网净水滤芯', price: 24, stamina: 0,  desc: '旧世精密滤芯，可在环礁交易换取高额水币。' },
+      chart:   { id: 'chart',   icon: 8,  name: '防水海图密封筒', price: 30, stamina: 0, desc: '记录淹没航道水深与洋流坐标的密封筒。' },
+      circuit: { id: 'circuit', icon: 9,  name: '旧世电路模块', price: 26, stamina: 0,  desc: '仪器残箱拆出的精密控制模块。' },
+      shell:   { id: 'shell',   icon: 10, name: '黄铜破甲炮弹', price: 20, stamina: 0,  desc: '鱼叉主炮定装破甲弹，可击穿海盗船轮机舱。' },
+      soup:    { id: 'soup',    icon: 11, name: '热气海鲜蔬菜汤', price: 42, stamina: 55, desc: '主船炉灶熬制的热汤，点击随身栏直接饮用+55体力！' }
+    };
+
+    const REGION_THEMES = {
+      cliff_storm: {
+        name: '岸上断崖暴风海',
+        skyTop: '#0b131e', skyBot: '#1f3145',
+        farSea: '#10293b', midSea: '#0c2334', nearSea: '#071724', subTop: 'rgba(11, 52, 74, 0.55)',
+        foam: 'rgba(186, 230, 253, 0.45)', landmark: 'cliff_wall'
+      },
+      shallows: {
+        name: '浅滩沉郊高架航道',
+        skyTop: '#1b3a56', skyBot: '#538bad',
+        farSea: '#256c8a', midSea: '#1c5b78', nearSea: '#13465f', subTop: 'rgba(22, 98, 126, 0.44)',
+        foam: 'rgba(224, 242, 254, 0.58)', landmark: 'sunken_viaduct'
+      },
+      atoll_bay: {
+        name: '锈锚环礁避风港湾',
+        skyTop: '#243546', skyBot: '#7a6f64',
+        farSea: '#246664', midSea: '#1b5554', nearSea: '#124042', subTop: 'rgba(20, 94, 88, 0.44)',
+        foam: 'rgba(209, 250, 229, 0.48)', landmark: 'harbor_cranes'
+      },
+      battle_oil: {
+        name: '外海硝烟油污残骸带',
+        skyTop: '#261b22', skyBot: '#6b4238',
+        farSea: '#35484f', midSea: '#283940', nearSea: '#1b282e', subTop: 'rgba(42, 56, 62, 0.54)',
+        foam: 'rgba(253, 224, 171, 0.38)', landmark: 'oil_rigs'
+      },
+      sunken_abyss: {
+        name: '寂静沉城深渊裂谷',
+        skyTop: '#0e192d', skyBot: '#2b476e',
+        farSea: '#183c63', midSea: '#122e4f', nearSea: '#0b1f38', subTop: 'rgba(16, 52, 92, 0.50)',
+        foam: 'rgba(165, 243, 252, 0.50)', landmark: 'cathedral_spires'
+      }
+    };
+
+    const WEATHERS = [
+      { id: 'day_clear', icon: '☀', name: '晴海微风', rain: 0,  night: 0,    waveAmp: 1.8 },
+      { id: 'day_mist',  icon: '🌫', name: '海雾弥漫', rain: 0,  night: 0.12, waveAmp: 1.4, mist: true },
+      { id: 'storm',     icon: '⛈', name: '暴雨雷鸣', rain: 76, night: 0.26, waveAmp: 4.2 },
+      { id: 'night_bio', icon: '🌙', name: '星萤晴夜', rain: 0,  night: 0.44, waveAmp: 1.6, bioGlow: true }
+    ];
+
+    const STORY_CGS = [
+      {
+        id: 'cg1', imgKey: 'cg1World', unlocked: true,
+        blackText: '旧历终结百年后，极冰崩塌，暴涨的汪洋吞没了九成九的大陆。\n幸存的权贵精英筑起百米防洪巨墙，独占最后露出海面的山巅陆地，定下严苛的准入配额……',
+        title: '序幕 I · 高墙陆地与海上环礁（320×180动态像素）',
+        desc: '没有准入名额的绝大多数人类，只能漂泊在淹没的高架桥与苦海之上，用废弃船壳、塑料浮筒与锈集装箱拼凑出海上聚落“环礁”艰难求生。'
+      },
+      {
+        id: 'cg2', imgKey: 'cg2Biolab', unlocked: true,
+        blackText: '然而，连高墙内的最后陆地也在被逐年抬升的海水蚕食。\n为了适应终将彻底淹没的世界，岸上生物研究所启动了禁忌的“新人类基因工程”……',
+        title: '序幕 II · 岸上基因培育温室（320×180动态像素）',
+        desc: '失去户籍的底层流民被秘密送入岸上混凝土培育室，在幽绿的营养液水柜中植入深海鱼类基因——唯有长出鱼鳃并熬过排异反应的实验体才能活下来。'
+      },
+      {
+        id: 'cg3', imgKey: 'cg3Escape', unlocked: true,
+        blackText: '一个特大暴雨之夜，山洪与落雷击穿了岸上培育室的主变电站。\n刺耳的断电警报声中，37号培养水柜的电磁高压锁骤然失效……',
+        title: '序幕 III · 暴雨断电夜·37号破柜脱逃（320×180动态像素）',
+        desc: '赤脚、仅穿湿透灰背心的【实验品37号】撞碎钢化玻璃跃出营养液！趁安保追兵封锁前，他必须逃出这座封闭实验室，从海崖跃入脚下的深海！'
+      },
+      {
+        id: 'cg4', imgKey: 'cg4Trawl', unlocked: false,
+        blackText: '潜过海崖暗流深处，一张带着铁钩的深海拖网忽然从黑暗海面兜头罩下……',
+        title: '第四幕 · 暗夜探照灯与海盗拖网（320×180动态像素）',
+        desc: '摆脱岸上追兵的37号被【锈钩帮】铁甲炮艇用拖网捞出水面。看他懂管路机械，海盗扔给他一件死去机修工的破黄夹克干苦力，干完便锁入底舱铁笼。'
+      },
+      {
+        id: 'cg5', imgKey: 'cg5Atoll', unlocked: false,
+        blackText: '',
+        title: '第五幕 · 锈锚环礁的热汤与烟火（320×180动态像素）',
+        desc: '暮色灯火下的锈锚环礁码头，拾荒少女小汐系好满载而归的工位小船。酒馆前获救的漂流者捧着热气腾腾的鲜鱼汤，道出了西外海海战遗留大量浮物的情报。'
+      },
+      {
+        id: 'cg6', imgKey: 'cg6Brig', unlocked: false,
+        blackText: '',
+        title: '第六幕 · 底舱撬锁与“三七”之名（320×180动态像素）',
+        desc: '头顶甲板炮火连天、两伙海盗黑吃黑混战之际，小汐潜回摇晃的钢铁底舱撬开脚镣：“37号像牲口烙印，以后我就叫你【三七】——跟紧我，咱们夺船走！”'
+      }
+    ];
+
+    const SEA_MAP_LANDMARKS = [
+      { id: 'shallows',  name: '微光浅滩沉郊', x: 138, y: 186, theme: 'shallows' },
+      { id: 'atoll',     name: '锈锚环礁大本营', x: 232, y: 238, theme: 'atoll_bay', isAtoll: true },
+      { id: 'battle',    name: '西外海战区残骸', x: 345, y: 142, theme: 'battle_oil' },
+      { id: 'farm_isle', name: '白沙浮耕礁',     x: 432, y: 252, theme: 'shallows' },
+      { id: 'oil_belt',  name: '断折钻井油带',   x: 496, y: 122, theme: 'battle_oil' },
+      { id: 'abyss',     name: '寂静沉城海沟',   x: 595, y: 196, theme: 'sunken_abyss' }
+    ];
+
+    const CHARACTER_DOSSIERS = {
+      xiaoxi: {
+        id: 'xiaoxi', name: '小汐', fullIndex: 0,
+        subtitle: '单镜探照帽 · 苔绿短披肩海猎少女',
+        bio: '在锈锚环礁长大的拾荒猎手。默认作为主船与环礁的主控角色，可随时在主船左上角与搭档三七一键切换操控权。',
+        stats: { hp: 85, lung: 68, salvage: 90, mutation: 5 },
+        equips: ['废钢连发手铳', '铜扣苔绿短披肩', '精钢海钓竿']
+      },
+      sanqi: {
+        id: 'sanqi', name: '实验品37号 / 三七', fullIndex: 1,
+        subtitle: '银青鳃鳞 · 半鱼人机修少年',
+        bio: '从岸上基因培育室赤脚穿背心逃入深海的半鱼人少年。在海盗船底舱获小汐解救改名“三七”，在主船上既可由玩家切换亲自操控，也能自动跨层爬梯值班照看蒸馏炉。',
+        stats: { hp: 82, lung: 98, salvage: 88, mutation: 38 },
+        equips: ['重型锈橙管钳', '明黄防雨机修服', '颈侧银青呼吸鳃鳞']
+      },
+      luber: {
+        id: 'luber', name: '老船匠鲁伯（留守环礁）', fullIndex: 2,
+        subtitle: '铆钉焊帽 · 锈锚环礁船坞守望者',
+        bio: '留守在锈锚环礁底层浮筒船坞为往来船只焊补钢板的老匠师。',
+        stats: { hp: 76, lung: 50, salvage: 96, mutation: 0 },
+        equips: ['锻钢开口扳手', '防油橡胶围裙', '铆接焊工帽']
+      }
+    };
+
+    // ============================================================================
+    // 4. TRUE 320x180 PROGRAMMATIC PIXEL MOTION CUTSCENE ENGINE (Point 5!)
+    //    Draws 320x180 44-color pixel base + integer-grid 10fps procedural pixel VFX,
+    //    then scales 3x nearest-neighbor onto 960x540 (or 240x135 album cards)!
+    // ============================================================================
+    const pxBufCv = document.createElement('canvas');
+    pxBufCv.width = 320;
+    pxBufCv.height = 180;
+    const pxBufCtx = pxBufCv.getContext('2d');
+
+    function renderAnimatedPixelScene(destCtx, destW, destH, imgKey, rawTime) {
+      const b = pxBufCtx;
+      b.imageSmoothingEnabled = false;
+      b.clearRect(0, 0, 320, 180);
+
+      const baseImg = IMAGES[imgKey];
+      if (baseImg) {
+        b.drawImage(baseImg, 0, 0, 320, 180);
+      } else {
+        b.fillStyle = '#0e1722';
+        b.fillRect(0, 0, 320, 180);
+      }
+
+      // Quantize animation clock to 10 FPS classic pixel-art frame cadence!
+      const t = Math.floor(rawTime * 10) / 10;
+      const tick = Math.floor(rawTime * 10);
+
+      if (imgKey === 'titleBg') {
+        // 1px pixel rain streaks + flickering warm bow lantern + rolling wave foam pixels + distant fortress beacon
+        b.fillStyle = 'rgba(186, 230, 253, 0.42)';
+        for (let i = 0; i < 28; i++) {
+          const rx = (i * 37 - tick * 3) % 320;
+          const ry = (i * 29 + tick * 7) % 180;
+          const x = rx < 0 ? rx + 320 : rx;
+          b.fillRect(x, ry, 1, 4);
+          b.fillRect(x - 1, ry + 4, 1, 3);
+        }
+        // Bow brass lantern pixel halo pulse at (172, 124)
+        const lanR = 6 + (tick % 4 === 0 ? 2 : 0);
+        b.fillStyle = 'rgba(251, 191, 36, 0.22)';
+        b.fillRect(172 - lanR, 124 - lanR, lanR * 2, lanR * 2);
+        b.fillStyle = '#fef08a';
+        b.fillRect(171, 123, 2, 3);
+        // Sea crest sparkles
+        b.fillStyle = 'rgba(224, 242, 254, 0.65)';
+        for (let w = 0; w < 12; w++) {
+          const wx = (w * 29 + (tick >> 1)) % 155;
+          const wy = 112 + (w * 7) % 58;
+          b.fillRect(wx, wy, 3, 1);
+        }
+        // Distant mountain peak red/amber beacon blink
+        if ((tick % 12) < 7) {
+          b.fillStyle = '#fde047';
+          b.fillRect(118, 72, 2, 2);
+        }
+      } else if (imgKey === 'cg1World') {
+        // Sweeping floodwall searchlights + flickering warm ring-atoll lanterns + rain & wave foam pixels
+        const sweep = Math.round(Math.sin(t * 1.1) * 18);
+        b.fillStyle = 'rgba(224, 242, 254, 0.14)';
+        b.beginPath();
+        b.moveTo(194, 48); b.lineTo(198, 48);
+        b.lineTo(155 + sweep, 108); b.lineTo(138 + sweep, 108);
+        b.closePath(); b.fill();
+
+        b.beginPath();
+        b.moveTo(246, 48); b.lineTo(250, 48);
+        b.lineTo(232 - sweep, 112); b.lineTo(216 - sweep, 112);
+        b.closePath(); b.fill();
+
+        // Warm twinkling pixel lanterns on the floating ring-atoll
+        const lanterns = [[92, 118], [108, 128], [134, 138], [186, 115], [212, 125], [164, 142]];
+        lanterns.forEach(([lx, ly], idx) => {
+          if ((tick + idx * 3) % 7 !== 0) {
+            b.fillStyle = '#fbbf24';
+            b.fillRect(lx, ly, 2, 2);
+            b.fillStyle = 'rgba(251, 191, 36, 0.25)';
+            b.fillRect(lx - 2, ly - 1, 6, 4);
           }
+        });
+      } else if (imgKey === 'cg2Biolab') {
+        // Rising 1x1 & 2x2 emerald pixel bubbles inside all bio-tanks + blinking CRT monitor cursor pixels!
+        const tankXs = [44, 92, 126, 248, 288];
+        tankXs.forEach((tx, idx) => {
+          for (let bi = 0; bi < 4; bi++) {
+            const by = 132 - ((tick * 2 + idx * 17 + bi * 26) % 92);
+            const bx = tx + ((bi * 7 + (tick >> 1)) % 14) - 7;
+            b.fillStyle = bi % 2 === 0 ? '#a7f3d0' : '#34d399';
+            b.fillRect(bx, by, bi === 0 ? 2 : 1, bi === 0 ? 2 : 1);
+          }
+        });
+        // Blinking green CRT terminal screen pixels
+        if (tick % 6 < 4) {
+          b.fillStyle = '#6ee7b7';
+          b.fillRect(158, 96, 4, 2);
+          b.fillRect(222, 95, 3, 2);
+        }
+      } else if (imgKey === 'cg3Escape') {
+        // Pouring skylight pixel water column + rotating red alarm flashes + dripping green nutrient pixels + occasional lightning!
+        b.fillStyle = 'rgba(186, 230, 253, 0.62)';
+        for (let wy = 8; wy < 96; wy += 6) {
+          const sy = (wy + tick * 5) % 92;
+          b.fillRect(202 + (wy % 3), 6 + sy, 1, 4);
+          b.fillRect(206 - (wy % 2), 10 + sy, 1, 5);
+        }
+        // Dripping green bio-fluid pixels at bottom-left shattered tank
+        b.fillStyle = '#86efac';
+        for (let di = 0; di < 5; di++) {
+          const dy = 128 + ((tick * 2 + di * 9) % 44);
+          b.fillRect(88 + di * 11, dy, 2, 2);
+        }
+        // Pulsing red emergency beacons at (48, 22) and (286, 32)
+        if (tick % 8 < 4) {
+          b.fillStyle = 'rgba(239, 68, 68, 0.24)';
+          b.fillRect(36, 12, 26, 22);
+          b.fillRect(274, 22, 26, 22);
+        }
+        if (tick % 47 === 0 || tick % 47 === 1) {
+          b.fillStyle = 'rgba(224, 242, 254, 0.22)';
+          b.fillRect(0, 0, 320, 180);
+        }
+      } else if (imgKey === 'cg4Trawl') {
+        // Swaying pirate spotlight sheen + falling water drops off trawl net + rolling golden sea wave pixels!
+        b.fillStyle = '#fef08a';
+        for (let di = 0; di < 9; di++) {
+          const dx = 182 + di * 12;
+          const dy = 112 + ((tick * 3 + di * 11) % 54);
+          b.fillRect(dx, dy, 1, 3);
+        }
+        b.fillStyle = 'rgba(253, 224, 71, 0.55)';
+        for (let wx = 110; wx < 290; wx += 18) {
+          const wy = 164 + ((wx + tick) % 10);
+          b.fillRect(wx + ((tick >> 1) % 6), wy, 5, 1);
+        }
+      } else if (imgKey === 'cg5Atoll') {
+        // Curling 2x2 pixel steam wisps rising from the two hot soup bowls + twinkling string bulbs + harbor shimmer!
+        const bowls = [[132, 82], [180, 68]];
+        bowls.forEach(([bx, by], idx) => {
+          for (let si = 0; si < 4; si++) {
+            const age = (tick + idx * 5 + si * 6) % 24;
+            const sx = bx + Math.round(Math.sin(age * 0.35 + idx) * 3);
+            const sy = by - age;
+            b.fillStyle = age < 14 ? 'rgba(248, 250, 252, 0.65)' : 'rgba(203, 213, 225, 0.32)';
+            b.fillRect(sx, sy, 2, 2);
+          }
+        });
+        // Harbor golden wave shimmer pixels on right
+        b.fillStyle = '#fde68a';
+        for (let wi = 0; wi < 8; wi++) {
+          const wx = 285 + ((wi * 11 + (tick >> 1)) % 30);
+          const wy = 84 + wi * 6;
+          b.fillRect(wx, wy, 3, 1);
+        }
+      } else if (imgKey === 'cg6Brig') {
+        // Swinging overhead caged lamp warm pixel glow + falling orange cannon-battle sparks through left deck grating!
+        const swing = Math.round(Math.sin(t * 2.0) * 4);
+        b.fillStyle = 'rgba(253, 224, 71, 0.16)';
+        b.fillRect(154 + swing, 10, 22, 26);
+        // Falling 1px orange embers from upper-left battle grating
+        b.fillStyle = '#fb923c';
+        for (let ei = 0; ei < 6; ei++) {
+          const ex = 64 + ((ei * 13 - (tick >> 1)) % 42);
+          const ey = 12 + ((tick * 2 + ei * 14) % 58);
+          b.fillRect(ex, ey, 1, 2);
+        }
+        // Subtle silver-blue gill scale glint on 37号's cheek (236, 36)
+        if (tick % 10 < 3) {
+          b.fillStyle = '#a5f3fc';
+          b.fillRect(236, 36, 2, 2);
         }
       }
+
+      destCtx.imageSmoothingEnabled = false;
+      destCtx.clearRect(0, 0, destW, destH);
+      destCtx.drawImage(pxBufCv, 0, 0, 320, 180, 0, 0, destW, destH);
     }
 
-    const v = new SC.GridVessel({
-      id: 'player_ark',
-      name: '拼装方舟号',
-      rows: 3,
-      cols: cols,
-      waterlineRow: 1.25,
-      defaultDoorsOpen: true,
-      useStandardPreset: false
-    });
+    // ============================================================================
+    // 5. GLOBAL GAME STATE
+    // ============================================================================
+    const LAB_1F_Y = 444;
+    const LAB_2F_Y = 288;
+    const ATOLL_T1_Y = 456;
+    const ATOLL_T2_Y = 336;
+    const ATOLL_T3_Y = 204;
+    const SEA_MAIN_Y = 434;
+    const SEA_UPPER_Y = 368;
+    const SEA_LOWER_Y = 454;
+    const PIRATE_DECK_Y = 386; // 100% Flat 0° Modular Tile Deck Baseline!
 
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < cols; c++) {
-        const key = r + '_' + c;
-        const inst = STATE.installedRooms[key];
-        const roomDef = inst ? GD.SHIP_ROOMS.find((rm) => rm.id === inst.roomId) : null;
-        const vis = inst && ROOM_VISUALS[inst.roomId] ? ROOM_VISUALS[inst.roomId] : null;
-        const exists = r > 0 || Boolean(inst); // Upper deck only has built superstructure cabins!
-        v.configureCell(r, c, {
-          exists: exists,
-          type: inst ? inst.roomId : (r === 2 ? 'bilge' : 'corridor'),
-          partTag: vis ? vis.partTag : (r === 2 ? 'WATERLINE_HULL' : 'CARGO_HOLD'),
-          maxHp: roomDef ? roomDef.maxHp : 110,
-          hp: roomDef ? roomDef.maxHp : 110,
-          baseMass: roomDef ? roomDef.massTons * 2.2 : (r === 2 ? 12 : 8),
-          displacement: r === 2 ? 44 : (r === 1 ? 36 : 14),
-          basePumpRate: inst && inst.roomId === 'bilge_pump' ? (0.36 + (inst.level - 1) * 0.16) : 0.02,
-          waterLevel: oldWater[key] || 0,
-          breach: oldBreach[key] || 0
-        });
-      }
+    const WALK_SPEED = 106;
+    const WALK_STRIDE_PX = 6.8;
+    const CLIMB_SPEED = 82;
+    const CLIMB_STRIDE_PX = 9.0;
+
+    const state = {
+      titleOpen: true,
+      // Segments:
+      // 'seg1_lab'      : 1-1A Onshore Concrete Bio-Lab (2 ladders!) -> Seamless Bunker Cliff -> Parabolic Cliff Dive Jump!
+      // 'seg1_dive'     : 1-1B Dedicated Dave-the-Diver Underwater Canyon (Surface patrol boats casting searchlights, giant clam bubble vents, reef walls, depth/O2 gauge!)
+      // 'seg2_homeland' : 1-2A 5-Layer Ocean Skiff <-> 1-2B Pure 0° 3-Tier Atoll -> 1-3 Pirate Chase
+      // 'seg3_pirate'   : 1-4 Closed Brig (37号 behind bars) <-> 1-5/1-6 Tile-Assembled Open Pirate Ship Deck Battle
+      // 'mothership'    : Point 4 — Dual-Protagonist RPG Control Starter Boat (Default Xiaoxi, Left Dual-Avatar Switcher, Partner AI!)
+      segment: 'seg1_lab',
+      piratePlane: 'brig',
+      weatherIdx: 2,
+      dayCount: 1,
+      clockMinutes: 21 * 60 + 15,
+
+      heroId: 'sanqi',
+      sanqiWearingJacket: false,
+      hp: 100, maxHp: 100,
+      stamina: 86, maxStamina: 100,
+      oxygen: 100,
+      credits: 28,
+      screenShake: 0,
+
+      // 3-Tier Separated Storage
+      pocket: [
+        { id: 'water', qty: 2 },
+        { id: 'jerky', qty: 1 },
+        { id: 'scrap', qty: 3 },
+        null, null, null, null, null
+      ],
+      skiffCargoSlots: [
+        { id: 'scrap', qty: 2 },
+        null, null, null, null, null
+      ],
+      skiffFishSlots: [null, null, null, null],
+      shipHoldSlots: [
+        { id: 'scrap', qty: 6 },
+        { id: 'water', qty: 3 },
+        { id: 'soil',  qty: 1 },
+        { id: 'seeds', qty: 1 },
+        { id: 'soup',  qty: 1 },
+        null, null, null, null, null, null, null
+      ],
+      activeSpatialContainer: null,
+
+      flags: {
+        labDoorUnlocked: false,
+        cliffCutsceneDone: false,
+        seg2SalvagedCount: 0,
+        seg2FishedCount: 0,
+        atollTradedOnce: false,
+        atollSleptInBed: false,
+        drifterSpawned: false,
+        drifterTalked: false,
+        pirateWarningActive: false,
+        met37InBrig: false,
+        rivalPirateAttacked: false,
+        carryingCannonShell: false,
+        enemyPirateBurning: false,
+        freedSanqiFromBrig: false
+      },
+
+      sleepAnim: { active: false, timer: 0, fadingTriggered: false },
+
+      // Active Controlled Player Actor
+      player: {
+        x: 260, y: LAB_1F_Y, vx: 0, vy: 0, face: 1,
+        walkDist: 0, climbDist: 0,
+        mode: 'ground', // 'ground' | 'climb' | 'cliff_jump' | 'swim' | 'fish'
+        actionTimer: 0, actionFrame: 14,
+        moving: false, _lad: null
+      },
+      // Partner Actor (Brig Follower OR Non-Controlled Partner AI on RPG Starter Boat!)
+      partner: {
+        active: false, x: 768, y: 454, face: -1,
+        walkDist: 0, climbDist: 0, moving: false, mode: 'ground',
+        plane: 'brig',
+        deck: 1, targetDeck: 1, targetX: 420, wait: 1.5, task: '💧 巡看蒸馏炉'
+      },
+
+      // Splash & Bubble Particles (Cliff Dive + Dave-the-Diver Underwater Scene)
+      diveParticles: [], // [{x, y, vx, vy, r, alpha, isBubble}]
+      diveFish: [],      // Ambient schools of reef fish in 1-1B
+
+      // 1-2A 5-Layer Ocean & Skiff
+      skiff: {
+        x: 680, steering: false, localX: -45, aboard: true, fromMothership: false
+      },
+      oceanBgShips: [
+        { kind: 'oceanBgMerch',    x: 340,  spd: 16, dir: 1,  scale: 0.78 },
+        { kind: 'oceanBgDerelict', x: 1080, spd: 0,  dir: 1,  scale: 0.82 },
+        { kind: 'oceanBgRaft',     x: 1580, spd: -11,dir: -1, scale: 0.76 }
+      ],
+      oceanSeagulls: [
+        { x: 280, y: 74, spd: 34, phase: 0.2 },
+        { x: 820, y: 58, spd: 28, phase: 2.1 },
+        { x: 1450,y: 86, spd: 38, phase: 4.0 }
+      ],
+      floatingLoots: [],
+      fishSchools: [],
+      pirateChaser: { active: false, x: -320 },
+
+      // 1-5 Tile-Assembled Pirate Gun Deck Battle
+      cannonAim: { active: false, reticlePhase: 0 },
+      cannonFlight: { active: false, t: 0, dur: 0.54, startX: 430, startY: 310, endX: 710, endY: 295 },
+      explosions: [],
+      pirateDeckCrew: [
+        { col: 0, x: 615, minX: 555, maxX: 705, dir: -1, spd: 44 },
+        { col: 1, x: 755, minX: 735, maxX: 820, dir: -1, spd: 0 }
+      ],
+      enemySplashTimer: 2.4,
+
+      // RPG Starter Boat & Fog-of-War Sea Chart
+      starterBoat: {
+        hullCols: 3,
+        hasPlanterBuilt: false,
+        potPlanted: false,
+        potGrowth: 0,
+        hullHp: 100,
+        scrollOffset: 0,
+        mapX: 232, mapY: 238,
+        targetMapX: null, targetMapY: null,
+        targetLabel: '',
+        regionThemeKey: 'atoll_bay',
+        exploredPoints: [
+          { x: 138, y: 186, r: 95 },
+          { x: 232, y: 238, r: 105 },
+          { x: 345, y: 142, r: 78 }
+        ]
+      },
+
+      cameraX: 0, cameraY: 0,
+      keys: { left: false, right: false, up: false, down: false },
+      nearPrompt: null,
+      dialogue: { open: false, lines: [], idx: 0, choices: null },
+      modalOpen: false, modalView: 'character', dossierCharId: 'xiaoxi',
+      cgPlayer: { open: false, slideIdx: 0, phase: 'black_text', singleMode: false, onDone: null },
+      rainDrops: [],
+      time: 0
+    };
+
+    for (let i = 0; i < 95; i++) {
+      state.rainDrops.push({ x: Math.random() * 960, y: Math.random() * 540, len: 11 + Math.random() * 10, spd: 360 + Math.random() * 150 });
     }
-
-    STATE.roster.forEach((cr, idx) => {
-      const startCol = clamp(idx % cols, 0, cols - 1);
-      const startRow = idx === 0 ? 1 : (idx === 1 ? 0 : 2);
-      const targetRow = v.getCell(startRow, startCol) && v.getCell(startRow, startCol).exists ? startRow : 1;
-      v.addCrew({
-        id: cr.id,
-        name: cr.name,
-        row: targetRow,
-        col: startCol,
-        role: cr.preferredRole || 'engineer',
-        moveSpeed: 2.4,
-        repairRate: 0.26 * (cr.roleSkills && cr.roleSkills.engineer ? cr.roleSkills.engineer : 1),
-        firefightRate: 0.35,
-        pumpBonusRate: 0.28 * (cr.roleSkills && cr.roleSkills.engineer ? cr.roleSkills.engineer : 1),
-        autoDamageControl: true
+    for (let i = 0; i < 20; i++) {
+      state.diveFish.push({
+        x: 340 + Math.random() * 1750,
+        y: 210 + Math.random() * 440,
+        vx: (Math.random() > 0.5 ? 1 : -1) * (24 + Math.random() * 22),
+        color: i % 3 === 0 ? '#38bdf8' : (i % 3 === 1 ? '#fbbf24' : '#f472b6')
       });
-    });
-
-    STATE.playerVessel = v;
-  }
-
-  function generateWorldPOIs() {
-    STATE.worldPOIs = [
-      { id: 'poi_m1', x: 460, kind: 'BOARDING', templateId: 'atoll_merchant_greensail', label: '环礁商船“绿帆号”', resolved: false },
-      { id: 'poi_c1', x: 820, kind: 'COMBAT', templateId: 'l0_patrol_skiff', label: '烟民斥候快艇', resolved: false },
-      { id: 'poi_b2', x: 1280, kind: 'BOARDING', templateId: 'survivor_raft_broken_mast', label: '求生木筏“断桅三号”', resolved: false },
-      { id: 'poi_c2', x: 1760, kind: 'COMBAT', templateId: 'l1_smoker_twin_jet', label: '烟民双联摩托艇', resolved: false },
-      { id: 'poi_b3', x: 2220, kind: 'BOARDING', templateId: 'derelict_smoker_barge', label: '搁浅半沉补给驳船', resolved: false },
-      { id: 'poi_c3', x: 2780, kind: 'COMBAT', templateId: 'l2_armored_raider', label: '烟民装甲劫掠船', resolved: false },
-      { id: 'poi_b4', x: 3250, kind: 'BOARDING', templateId: 'blackmarket_chirurgeon_molt', label: '黑市改装船“蜕壳号”', resolved: false },
-      { id: 'poi_boss', x: 3920, kind: 'COMBAT', templateId: 'l3_boss_iron_reef', label: '章节Boss“铁礁号”旗舰', resolved: false },
-      { id: 'poi_peak', x: 4520, kind: 'DRYLAND', templateId: 'dryland_peak', label: '云端山巅陆地礁岸', resolved: false }
-    ];
-  }
-
-  // LocalStorage persistence wrapped safely in try/catch
-  function saveProgress() {
-    try {
-      const payload = {
-        dayCycle: STATE.dayCycle,
-        worldX: STATE.worldX,
-        weather: STATE.weather,
-        pursuitHeat: STATE.pursuitHeat,
-        diveGearLevel: STATE.diveGearLevel,
-        shipHullLevel: STATE.shipHullLevel,
-        unlockedMutations: STATE.unlockedMutations,
-        mutationScore: STATE.mutationScore,
-        atollRejection: STATE.atollRejection,
-        resources: STATE.resources,
-        cluesFound: STATE.cluesFound,
-        clueTexts: STATE.clueTexts,
-        installedRooms: STATE.installedRooms,
-        hasSlagNet: STATE.hasSlagNet,
-        drylandReached: STATE.drylandReached,
-        endlessMode: STATE.endlessMode,
-        rosterIds: STATE.roster.map((c) => c.id),
-        resolvedPOIs: STATE.worldPOIs.filter((p) => p.resolved).map((p) => p.id)
-      };
-      window.localStorage.setItem('sunken_city_v1_save', JSON.stringify(payload));
-    } catch (_e) {
-      // Ignore storage quota / sandbox restrictions cleanly
     }
-  }
 
-  function loadProgress() {
-    try {
-      const raw = window.localStorage.getItem('sunken_city_v1_save');
-      if (!raw) return false;
-      const p = JSON.parse(raw);
-      if (!p || !p.resources) return false;
-      STATE.dayCycle = p.dayCycle || 1;
-      STATE.worldX = Number.isFinite(p.worldX) ? p.worldX : 180;
-      STATE.weather = p.weather || 'clear';
-      STATE.pursuitHeat = p.pursuitHeat || 12;
-      STATE.diveGearLevel = p.diveGearLevel || 1;
-      STATE.shipHullLevel = p.shipHullLevel || 2;
-      STATE.unlockedMutations = Array.isArray(p.unlockedMutations) ? p.unlockedMutations : [];
-      STATE.mutationScore = p.mutationScore || 0;
-      STATE.atollRejection = p.atollRejection || 0;
-      Object.assign(STATE.resources, p.resources);
-      if (p.cluesFound) Object.assign(STATE.cluesFound, p.cluesFound);
-      if (Array.isArray(p.clueTexts)) STATE.clueTexts = p.clueTexts;
-      if (p.installedRooms) STATE.installedRooms = p.installedRooms;
-      STATE.hasSlagNet = Boolean(p.hasSlagNet);
-      STATE.drylandReached = Boolean(p.drylandReached);
-      STATE.endlessMode = Boolean(p.endlessMode);
-      if (Array.isArray(p.rosterIds) && p.rosterIds.length) {
-        STATE.roster = p.rosterIds
-          .map((id) => GD.CREW_POOL.find((c) => c.id === id))
-          .filter(Boolean)
-          .map((c) => JSON.parse(JSON.stringify(c)));
+    // ============================================================================
+    // 6. INVENTORY & SPATIAL CONTAINER HELPERS
+    // ============================================================================
+    function addItemToSlots(slotsArr, itemId, qty = 1) {
+      let rem = qty;
+      for (let i = 0; i < slotsArr.length && rem > 0; i++) {
+        if (slotsArr[i] && slotsArr[i].id === itemId) { slotsArr[i].qty += rem; rem = 0; }
       }
-      rebuildPlayerVessel();
-      generateWorldPOIs();
-      if (Array.isArray(p.resolvedPOIs)) {
-        STATE.worldPOIs.forEach((poi) => {
-          if (p.resolvedPOIs.includes(poi.id)) poi.resolved = true;
-        });
+      for (let i = 0; i < slotsArr.length && rem > 0; i++) {
+        if (!slotsArr[i]) { slotsArr[i] = { id: itemId, qty: rem }; rem = 0; }
       }
+      return rem === 0;
+    }
+
+    function countItemInSlots(slotsArr, itemId) {
+      return slotsArr.reduce((acc, s) => acc + (s && s.id === itemId ? s.qty : 0), 0);
+    }
+
+    function consumeItemFromSlots(slotsArr, itemId, qty = 1) {
+      let need = qty;
+      for (let i = 0; i < slotsArr.length && need > 0; i++) {
+        const s = slotsArr[i];
+        if (s && s.id === itemId) {
+          const take = Math.min(s.qty, need);
+          s.qty -= take; need -= take;
+          if (s.qty <= 0) slotsArr[i] = null;
+        }
+      }
+      return need === 0;
+    }
+
+    function consumeFromPocketOrHold(itemId, qty = 1) {
+      const total = countItemInSlots(state.pocket, itemId) + (state.segment === 'mothership' ? countItemInSlots(state.shipHoldSlots, itemId) : 0);
+      if (total < qty) return false;
+      let rem = qty;
+      const inP = countItemInSlots(state.pocket, itemId);
+      const fromP = Math.min(rem, inP);
+      if (fromP > 0) { consumeItemFromSlots(state.pocket, itemId, fromP); rem -= fromP; }
+      if (rem > 0) consumeItemFromSlots(state.shipHoldSlots, itemId, rem);
+      renderBottomPocketBar();
       return true;
-    } catch (_e) {
-      return false;
-    }
-  }
-
-  // Bind Open-Source Pixel Icons into Top HUD
-  function wireStaticIcons() {
-    const pairs = [
-      ['ico-compass', 'ui_compass'],
-      ['ico-weather', 'ui_weather_clear'],
-      ['ico-logbook', 'ui_logbook'],
-      ['ico-water', 'icon_freshwater'],
-      ['ico-crops', 'icon_seeds'],
-      ['ico-soil', 'icon_soil'],
-      ['ico-scrap', 'icon_scrap_metal'],
-      ['ico-fuel', 'icon_fuel_drum'],
-      ['ico-paper', 'icon_blueprint'],
-      ['ico-mut', 'icon_mutation_gill'],
-      ['ico-chart', 'ui_sea_chart'],
-      ['ico-ship', 'ui_ship_status'],
-      ['ico-lore', 'icon_sunken_relic'],
-      ['ico-crew', 'crew_captain_1'],
-      ['ico-sound', 'ui_noise_wave']
-    ];
-    pairs.forEach(([domId, spKey]) => {
-      const el = document.getElementById(domId);
-      if (el && ASSETS.sprites[spKey]) {
-        el.src = ASSETS.sprites[spKey];
-      }
-    });
-  }
-
-  function updateTopHUD() {
-    const z = getZoneAt(STATE.worldX);
-    const zoneEl = document.getElementById('hud-zone-text');
-    if (zoneEl) zoneEl.textContent = `${z.name} · ${Math.round(STATE.worldX)}m`;
-
-    const wEl = document.getElementById('hud-weather-text');
-    const wIco = document.getElementById('ico-weather');
-    if (wEl) {
-      wEl.textContent = STATE.weather === 'storm' ? '风暴翻底' : (STATE.weather === 'fog' ? '浓雾暗流' : '晴朗微流');
-    }
-    if (wIco) {
-      const k = STATE.weather === 'storm' ? 'ui_storm' : 'ui_weather_clear';
-      if (ASSETS.sprites[k]) wIco.src = ASSETS.sprites[k];
     }
 
-    const clueEl = document.getElementById('hud-clue-text');
-    if (clueEl) clueEl.textContent = `陆地线索 ${countClues()}/3`;
-
-    ['water', 'crops', 'soil', 'scrap', 'fuel', 'paper', 'lore'].forEach((k) => {
-      const el = document.getElementById('res-' + k);
-      if (el) el.textContent = Math.floor(STATE.resources[k] || 0);
-    });
-
-    const mutEl = document.getElementById('res-mut');
-    const mutPill = document.getElementById('hud-mut-pill');
-    if (mutEl) mutEl.textContent = `${STATE.mutationScore}%`;
-    if (mutPill) {
-      mutPill.className = 'res-pill' + (STATE.atollRejection >= 60 ? ' danger' : '');
+    function getContainerSlotsByKey(key) {
+      if (key === 'skiff_box') return { title: '📦 小船铝货箱', slots: state.skiffCargoSlots, cols: 3 };
+      if (key === 'skiff_bucket') return { title: '🪣 小船活鱼铁桶', slots: state.skiffFishSlots, cols: 2 };
+      if (key === 'ship_locker') return { title: '🗄 主船舱内铁柜', slots: state.shipHoldSlots, cols: 4 };
+      return null;
     }
 
-    const crewCnt = document.getElementById('hud-crew-count');
-    if (crewCnt) crewCnt.textContent = String(STATE.roster.length);
-  }
-
-  // Render Bottom Contextual Action Bar per Game Mode
-  function renderBottomDock() {
-    const dock = document.getElementById('bottom-dock');
-    const pad = document.getElementById('touch-pad');
-    if (!dock) return;
-
-    if (pad) {
-      pad.style.display = (STATE.mode === 'DIVE' && window.innerWidth <= 900) ? 'grid' : 'none';
+    function openSpatialContainer(key) {
+      state.activeSpatialContainer = key;
+      Sound.talk();
+      renderSpatialContainerDom();
+      renderBottomPocketBar();
     }
 
-    if (STATE.mode === 'SHIP') {
-      const nearPOI = findNearbyPOI();
-      let poiBtn = '';
-      if (nearPOI) {
-        if (nearPOI.kind === 'COMBAT') {
-          poiBtn = `<button type="button" class="dock-btn action-battle" data-action="trigger-poi">⚔️ 迎战：${nearPOI.label}</button>`;
-        } else if (nearPOI.kind === 'BOARDING') {
-          poiBtn = `<button type="button" class="dock-btn action-board" data-action="trigger-poi">🤝 接舷：${nearPOI.label}</button>`;
-        } else if (nearPOI.kind === 'DRYLAND') {
-          poiBtn = `<button type="button" class="dock-btn action-board" data-action="trigger-poi">⛰️ 登顶山巅陆地！</button>`;
-        }
-      }
-      dock.innerHTML = `
-        <div class="hud-group">
-          <button type="button" class="dock-btn ${STATE.sailInput < 0 ? 'amber' : ''}" data-action="sail-west">◀ 西航 (A)</button>
-          <button type="button" class="dock-btn ${STATE.sailInput === 0 ? 'primary' : ''}" data-action="sail-stop">⚓ 停泊稳船</button>
-          <button type="button" class="dock-btn ${STATE.sailInput > 0 ? 'amber' : ''}" data-action="sail-east">东航山巅 (D) ▶</button>
-        </div>
-        <div class="hud-group">
-          <button type="button" class="dock-btn action-dive" data-action="start-dive">🤿 派遣深潜</button>
-          <button type="button" class="dock-btn action-skiff" data-action="start-skiff">🚣 放小艇捞钓</button>
-          ${poiBtn}
-          <button type="button" class="dock-btn" data-action="run-cycle" title="蒸馏造水、苗床收成、解析遗物并修整船员">⏳ 推进生产日 (第${STATE.dayCycle}日)</button>
-        </div>
-      `;
-    } else if (STATE.mode === 'DIVE') {
-      const canSurface = STATE.diveCtrl && STATE.diveCtrl.y <= 18;
-      dock.innerHTML = `
-        <div class="hud-group">
-          <button type="button" class="dock-btn" data-action="dive-cut">⛏️ 切割打捞附近遗物 (E)</button>
-          <button type="button" class="dock-btn" data-action="dive-harpoon">🔱 发射声波鱼叉 (点击海面/Space)</button>
-          <button type="button" class="dock-btn" data-action="dive-lamp">🔦 探照灯开关 (F)</button>
-          <button type="button" class="dock-btn" data-action="toggle-dpad">🕹️ 虚拟摇杆</button>
-        </div>
-        <div class="hud-group">
-          <button type="button" class="dock-btn ${canSurface ? 'action-skiff' : ''}" data-action="dive-surface">
-            ${canSurface ? '⬆️ 浮出水面返舱结算' : '⬆️ 紧急绞盘上浮（有减压损耗）'}
-          </button>
-        </div>
-      `;
-    } else if (STATE.mode === 'SKIFF') {
-      const nav = STATE.skiffCtrl ? STATE.skiffCtrl.getReturnNavigation() : { canDock: true, returnDistance: 0 };
-      dock.innerHTML = `
-        <div class="hud-group">
-          <button type="button" class="dock-btn" data-action="skiff-left">◀ 划向西 (A)</button>
-          <button type="button" class="dock-btn" data-action="skiff-right">划向东 (D) ▶</button>
-          <button type="button" class="dock-btn action-dive" data-action="skiff-hook">🪝 发射打捞钩爪 (点击漂浮物)</button>
-          <button type="button" class="dock-btn action-board" data-action="skiff-fish">🎣 涌泡区抛竿搏鱼</button>
-        </div>
-        <div class="hud-group">
-          <button type="button" class="dock-btn action-skiff" data-action="skiff-dock">
-            ⚓ ${nav.returnDistance <= 38 ? '靠泊母船入舱' : `划回母船 (${Math.round(nav.returnDistance)}m)`}
-          </button>
-        </div>
-      `;
-    } else if (STATE.mode === 'BATTLE') {
-      const bc = STATE.battleCtrl;
-      const ts = bc ? bc.timeScale : 1;
-      const part = bc ? bc.selectedTargetPart : 'WATERLINE_HULL';
-      const canBoard = bc && bc.canBoardEnemy;
-      dock.innerHTML = `
-        <div class="hud-group">
-          <button type="button" class="dock-btn ${ts === 0 ? 'amber' : ''}" data-action="battle-speed" data-speed="0">⏸️ 战术暂停 (Space)</button>
-          <button type="button" class="dock-btn ${ts === 0.25 ? 'amber' : ''}" data-action="battle-speed" data-speed="0.25">🐢 25%战术缓速</button>
-          <button type="button" class="dock-btn ${ts === 1 ? 'primary' : ''}" data-action="battle-speed" data-speed="1">▶️ 正常1x</button>
-        </div>
-        <div class="hud-group">
-          <button type="button" class="dock-btn ${part === 'WATERLINE_HULL' ? 'action-battle' : ''}" data-action="aim-part" data-part="WATERLINE_HULL">🎯 瞄水线壳(进水)</button>
-          <button type="button" class="dock-btn ${part === 'CANNON_BAY' ? 'action-battle' : ''}" data-action="aim-part" data-part="CANNON_BAY">🎯 瞄火炮(哑火)</button>
-          <button type="button" class="dock-btn ${part === 'ENGINE_SAIL' ? 'action-battle' : ''}" data-action="aim-part" data-part="ENGINE_SAIL">🎯 瞄引擎(失速)</button>
-          <button type="button" class="dock-btn ${part === 'CARGO_HOLD' ? 'action-battle' : ''}" data-action="aim-part" data-part="CARGO_HOLD">🎯 瞄货舱(爆物)</button>
-          ${canBoard ? '<button type="button" class="dock-btn action-board" data-action="battle-board">🤝 敌船失速·跳帮夺船！</button>' : ''}
-          <button type="button" class="dock-btn" data-action="battle-retreat">💨 烧2燃油脱战</button>
-        </div>
-      `;
-    }
-  }
-
-  function findNearbyPOI() {
-    for (let i = 0; i < STATE.worldPOIs.length; i++) {
-      const p = STATE.worldPOIs[i];
-      if (!p.resolved && Math.abs(p.x - STATE.worldX) <= 135) {
-        return p;
-      }
-    }
-    return null;
-  }
-
-  // Update Contextual Sub-HUD Pill at Top of Canvas
-  function updateSubHUD() {
-    const el = document.getElementById('sub-hud-overlay');
-    if (!el) return;
-
-    if (STATE.mode === 'SHIP' && STATE.playerVessel) {
-      const v = STATE.playerVessel;
-      const waterPct = Math.round((v.totalWaterMass / Math.max(1, v.maxBuoyancyCapacity)) * 100);
-      const buoyPct = clamp(Math.round(v.buoyancyRatio * 100), 0, 100);
-      const near = findNearbyPOI();
-      el.innerHTML = `
-        <div class="meter-mini" title="储备浮力（进水或过重会压低浮力导致下沉）">
-          <span>🛡️ 浮力稳性</span>
-          <div class="meter-track"><div class="meter-fill" style="width:${buoyPct}%;background:${buoyPct < 25 ? '#ef4444' : '#38bdf8'};"></div></div>
-          <span>${buoyPct}%</span>
-        </div>
-        <div class="meter-mini" title="舱内总进水负载（点击舱间水密门可阻断BFS蔓延）">
-          <span>🌊 舱底积水</span>
-          <div class="meter-track"><div class="meter-fill" style="width:${clamp(waterPct,0,100)}%;background:#0ea5e9;"></div></div>
-          <span>${waterPct}%</span>
-        </div>
-        <span style="font-size:12px;color:#cbd5e1;">倾角 ${v.trimAngleDeg.toFixed(1)}° · 点击船舱隔舱门可开关阻水</span>
-        ${near ? `<span class="tag-chip gold">📡 发现目标：${near.label}</span>` : ''}
-      `;
-    } else if (STATE.mode === 'DIVE' && STATE.diveCtrl) {
-      const d = STATE.diveCtrl;
-      const airPct = clamp(Math.round((d.air / Math.max(1, d.maxAir)) * 100), 0, 100);
-      const decPct = clamp(Math.round(d.decompression), 0, 100);
-      const noiPct = clamp(Math.round(d.noise), 0, 100);
-      const tenPct = clamp(Math.round(d.anchorTension * 100), 0, 100);
-      const band = getDepthBandAt(d.y);
-      el.innerHTML = `
-        <span class="tag-chip">${band.name} · 水深 ${Math.round(d.y)}m</span>
-        <div class="meter-mini"><span>🫧气量</span><div class="meter-track"><div class="meter-fill" style="width:${airPct}%;background:${airPct < 25 ? '#ef4444' : '#38bdf8'};"></div></div><span>${Math.ceil(d.air)}s</span></div>
-        <div class="meter-mini"><span>⚠️减压</span><div class="meter-track"><div class="meter-fill" style="width:${decPct}%;background:#f59e0b;"></div></div><span>${decPct}%</span></div>
-        <div class="meter-mini"><span>((•))噪声</span><div class="meter-track"><div class="meter-fill" style="width:${noiPct}%;background:#a855f7;"></div></div></div>
-        <div class="meter-mini"><span>⚓锚张力</span><div class="meter-track"><div class="meter-fill" style="width:${tenPct}%;background:${tenPct > 80 ? '#ef4444' : '#22c55e'};"></div></div><span>${tenPct}%</span></div>
-        <span style="font-size:12px;">🎒 ${d.usedBackpackSlots}/${d.maxBackpackSlots}格 (${d.cargoWeight.toFixed(1)}kg) · ❤️${Math.ceil(d.hp)}</span>
-      `;
-    } else if (STATE.mode === 'SKIFF' && STATE.skiffCtrl) {
-      const sk = STATE.skiffCtrl;
-      const nav = sk.getReturnNavigation();
-      el.innerHTML = `
-        <span class="tag-chip">🚣 小艇探索 · 母船随风漂移中</span>
-        <span style="font-size:12px;">距母船 <b>${Math.round(nav.returnDistance)}m</b> (${nav.returnDirection === 'WEST_LEFT' ? '◀ 在西侧' : '在东侧 ▶'})</span>
-        <span style="font-size:12px;">📦 已捞获 <b>${sk.collectedCargo.length}</b> 件</span>
-        <span style="font-size:12px;">❤️ 艇体 ${Math.round(sk.hp)}%</span>
-      `;
-    } else if (STATE.mode === 'BATTLE' && STATE.battleCtrl) {
-      const bc = STATE.battleCtrl;
-      const eWater = Math.round((bc.enemyVessel.totalWaterMass / Math.max(1, bc.enemyVessel.maxBuoyancyCapacity)) * 100);
-      const pWater = Math.round((bc.playerVessel.totalWaterMass / Math.max(1, bc.playerVessel.maxBuoyancyCapacity)) * 100);
-      el.innerHTML = `
-        <span class="tag-chip neg">⚔️ 海战结构对耗 (${bc.timeScale === 0 ? '已战术暂停' : bc.timeScale + 'x'})</span>
-        <span style="font-size:12px;">我方进水 <b>${pWater}%</b></span>
-        <span style="font-size:12px;color:#fca5a5;">敌舰【${bc.enemyVessel.name}】进水 <b>${eWater}%</b> · 推进力 ${Math.round(bc.enemyVessel.getPropulsionRatio()*100)}%</span>
-        <span style="font-size:11px;color:#94a3b8;">提示：点我方隔舱门阻水，点敌舰部位切换集火目标</span>
-      `;
-    }
-  }
-
-  // ==================== DISPATCH MODE A: DEEP DIVING ====================
-  function startDiveExpedition() {
-    if (STATE.mode !== 'SHIP') return;
-    STATE.sailInput = 0;
-    SFX.unlock();
-    SFX.playSplash(1.0);
-
-    const gear = getDiveGearSpec();
-    const diverCrew = STATE.roster.find((c) => c.preferredRole === 'diver') || STATE.roster[0];
-    const crewO2Mult = diverCrew && diverCrew.id === 'ah_che' ? 1.18 : 1.0;
-    const gillMult = hasMutation('gill_slits') ? 1.45 : 1.0;
-    const finMult = hasMutation('webbed_limbs') ? 1.32 : 1.0;
-    const maxDepthZone = getZoneAt(STATE.worldX).maxSeafloorDepth || 330;
-
-    // Spawn rich underwater salvage nodes across 4 depth bands based on current zone!
-    const zone = getZoneAt(STATE.worldX);
-    const candidates = GD.SALVAGE_ITEMS.filter((it) => !it.isSurfaceFloat || it.zones.includes(zone.id));
-    const nodes = [];
-    const bandRanges = [
-      { band: 'euphotic', yMin: 18, yMax: 58, count: 4 },
-      { band: 'twilight', yMin: 68, yMax: Math.min(155, maxDepthZone), count: 5 },
-      { band: 'sunken_city', yMin: 168, yMax: Math.min(265, maxDepthZone), count: 5 },
-      { band: 'abyssal', yMin: 275, yMax: Math.min(345, maxDepthZone), count: 3 }
-    ];
-
-    bandRanges.forEach((br) => {
-      if (br.yMin >= br.yMax) return;
-      const bandItems = candidates.filter((it) => it.depthBands.includes(br.band));
-      const pool = bandItems.length ? bandItems : GD.SALVAGE_ITEMS;
-      for (let i = 0; i < br.count; i++) {
-        const spec = pickRandom(pool);
-        const tierMap = { intact: 'INTACT', damaged: 'DAMAGED', fragment: 'SCRAP' };
-        nodes.push({
-          id: 'node_' + br.band + '_' + i,
-          itemId: spec.id,
-          name: spec.name,
-          tier: tierMap[spec.conditionTier] || 'DAMAGED',
-          conditionTier: spec.conditionTier,
-          x: STATE.worldX + randRange(-105, 105),
-          y: randRange(br.yMin, br.yMax),
-          weight: spec.weightKg,
-          slots: spec.gridSlots,
-          value: spec.barterValue,
-          cutDuration: clamp(spec.excavateTimeSec * 0.55, 0.8, 3.2),
-          polluted: Boolean(spec.isOily),
-          spec: spec,
-          harvested: false
-        });
-      }
-    });
-
-    // Predators scaled to depth bands
-    const predators = [
-      {
-        id: 'pred_twilight_shark',
-        species: 'mutant_shark',
-        name: '暮光嗜血鲨',
-        x: STATE.worldX + 68,
-        y: 110,
-        vx: -2.0,
-        vy: 0,
-        hp: 70,
-        patrolSpeed: 2.2,
-        chaseSpeed: 6.0,
-        hearingSensitivity: 18,
-        aggroRadius: 18,
-        attackDamage: 14,
-        attackCooldown: 0,
-        state: 'PATROL',
-        targetX: STATE.worldX,
-        targetY: 110
-      },
-      {
-        id: 'pred_city_crab',
-        species: 'ruin_crab',
-        name: '沉城装甲巨蟹',
-        x: STATE.worldX - 55,
-        y: 205,
-        vx: 1.4,
-        vy: 0,
-        hp: 95,
-        patrolSpeed: 1.6,
-        chaseSpeed: 4.8,
-        hearingSensitivity: 16,
-        aggroRadius: 16,
-        attackDamage: 18,
-        attackCooldown: 0,
-        state: 'PATROL',
-        targetX: STATE.worldX,
-        targetY: 205
-      },
-      {
-        id: 'pred_abyss_angler',
-        species: 'abyss_angler',
-        name: '深渊冷光巨鮟鱇',
-        x: STATE.worldX + 42,
-        y: 295,
-        vx: -1.1,
-        vy: 0,
-        hp: 120,
-        patrolSpeed: 1.4,
-        chaseSpeed: 5.5,
-        hearingSensitivity: 13,
-        aggroRadius: 20,
-        attackDamage: 22,
-        attackCooldown: 0,
-        state: 'PATROL',
-        targetX: STATE.worldX,
-        targetY: 295
-      }
-    ];
-
-    const anchorCap = 175 + (STATE.diveGearLevel - 1) * 48 + (hasMutation('abyssal_periosteum') ? 65 : 0);
-    STATE.diveCtrl = new SC.DiveController({
-      shipX: STATE.worldX,
-      shipDriftSpeed: STATE.weather === 'storm' ? 1.15 : 0.38,
-      startX: STATE.worldX,
-      startY: 8,
-      baseAir: gear.stats.maxOxygenSec || 75,
-      gearAirMult: crewO2Mult,
-      gillMutationMult: gillMult,
-      baseSwimSpeed: (7.5 + STATE.diveGearLevel * 1.1) * finMult,
-      maxBackpackSlots: gear.stats.bagSlots + 2,
-      maxWeightCapacity: 38 + STATE.diveGearLevel * 12,
-      anchorLength: anchorCap,
-      salvageNodes: nodes,
-      predators: predators
-    });
-    STATE.diveCtrl.input.lampOn = true;
-    STATE.anchorDilemmaOpen = false;
-    STATE.mode = 'DIVE';
-    renderBottomDock();
-    showToast(`🤿 ${diverCrew ? diverCrew.name : '潜员'}已入水！WASD游动，近距离按 E 切割遗物，点击海面射鱼叉。`, 'info');
-  }
-
-  function tryCutNearestSalvage() {
-    const d = STATE.diveCtrl;
-    if (!d || d.state !== 'DIVING') return;
-    let best = null;
-    let bestDist = 18;
-    d.salvageNodes.forEach((n) => {
-      if (n.harvested) return;
-      const dist = Math.hypot(n.x - d.x, n.y - d.y);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = n;
-      }
-    });
-    if (!best) {
-      showToast('附近 18m 内没有可切割的遗物节点，请游近发光箱体。', 'warn');
-      return;
-    }
-    if (d.usedBackpackSlots + best.slots > d.maxBackpackSlots) {
-      showToast(`水下背包格位不足（需 ${best.slots} 格）！请先上浮返舱或升级潜具。`, 'warn');
-      return;
-    }
-    d._targetNodeRef = best;
-    d.startCuttingSalvage({
-      id: best.id,
-      name: best.name,
-      tier: best.tier,
-      weight: best.weight,
-      slots: best.slots,
-      value: best.value,
-      polluted: best.polluted,
-      cutDuration: best.cutDuration
-    });
-    SFX.playBubble(1.2);
-    showToast(`⛏️ 正在切割【${best.name}】…注意扩散声波环会惊动掠食者！`, 'info');
-  }
-
-  function finishDiveAndSettle(forcedEmergency = false) {
-    const d = STATE.diveCtrl;
-    if (!d) return;
-    const summary = d.settleSurfacing(forcedEmergency);
-    STATE.worldX = clamp(d.shipX, 0, 4650);
-    SFX.setDepthFilter(0);
-    SFX.playSplash(0.8);
-
-    let gainedScrap = 0;
-    let gainedPaper = 0;
-    let gainedSoil = 0;
-    let gainedWater = 0;
-    let cluesUnlocked = [];
-
-    summary.keptItems.forEach((it) => {
-      const node = d.salvageNodes.find((n) => n.id === it.id);
-      const spec = node ? node.spec : GD.SALVAGE_ITEMS.find((s) => s.name === it.name);
-      if (spec) {
-        if (spec.isOily) {
-          STATE.unwashedSalvage.push(spec);
-        } else {
-          const dy = spec.directYield || {};
-          if (dy.scrap) { STATE.resources.scrap += dy.scrap; gainedScrap += dy.scrap; }
-          if (dy.paper) { STATE.resources.paper += dy.paper; gainedPaper += dy.paper; }
-          if (dy.soil) { STATE.resources.soil += dy.soil; gainedSoil += dy.soil; }
-          if (dy.water) { STATE.resources.water += dy.water; gainedWater += dy.water; }
-          if (dy.fuel) { STATE.resources.fuel += dy.fuel; }
-          if (dy.crops) { STATE.resources.crops += dy.crops; }
-          if (spec.researchOutput) {
-            STATE.storedRelics.push(spec);
-          }
-        }
-        if (spec.mapClue && !STATE.cluesFound[spec.mapClue.sourceType]) {
-          STATE.cluesFound[spec.mapClue.sourceType] = true;
-          STATE.clueTexts.push(spec.mapClue);
-          STATE.pursuitHeat = clamp(STATE.pursuitHeat + (spec.mapClue.exposureHeat || 10), 0, 100);
-          cluesUnlocked.push(spec.mapClue.title);
-        }
-      } else {
-        STATE.resources.scrap += 5;
-        gainedScrap += 5;
-      }
-    });
-
-    STATE.mode = 'SHIP';
-    STATE.diveCtrl = null;
-    updateTopHUD();
-    renderBottomDock();
-    saveProgress();
-
-    openModal('🤿 下潜返舱结算', `
-      <div style="display:flex;flex-direction:column;gap:10px;">
-        <div>
-          剩余气量比例：<b>${Math.round(summary.remainingAirRatio * 100)}%</b>
-          ${summary.emergency ? '<span class="tag-chip neg">气量耗尽紧急上浮（按滑杆规则仅保留 1 件）</span>' : '<span class="tag-chip pos">安全返船</span>'}
-        </div>
-        <div>带回物资：<b>${summary.keptItems.length}</b> 件 ${summary.lostItems.length ? `（滑落遗失 ${summary.lostItems.length} 件）` : ''}</div>
-        <div class="info-card">
-          <div>直接拆解入库：⚙️废铁 +${gainedScrap} · 📜纸卷 +${gainedPaper} · 🟫黑土 +${gainedSoil} · 💧清水 +${gainedWater}</div>
-          <div>待研究完整遗物：<b>${STATE.storedRelics.length}</b> 件（可在【造船/改造 → 旧世研究】解析图纸与知识点）</div>
-          ${STATE.unwashedSalvage.length ? `<div style="color:#fcd34d;">🛢️ 待清洗油污件：<b>${STATE.unwashedSalvage.length}</b> 件（推进生产日自动由排泵清洗入库）</div>` : ''}
-        </div>
-        ${cluesUnlocked.length ? `<div class="info-card" style="border-color:#fbbf24;"><h4>🗺️ 拼出新陆地航向线索！</h4><div>获得【${cluesUnlocked.join('、')}】，主线三源进度 <b>${countClues()}/3</b>！</div></div>` : ''}
-      </div>
-    `);
-  }
-
-  // v1.0 Anchor Tension 100% Tactical Choice Modal (Replaces v0.9 instant rope-snap softlock!)
-  function openAnchorTensionDilemma() {
-    const d = STATE.diveCtrl;
-    if (!d || STATE.anchorDilemmaOpen) return;
-    STATE.anchorDilemmaOpen = true;
-    SFX.playSonarWarn();
-
-    openModal('⚓ 锚绳满张力声呐警报 (100%)', `
-      <p>海面风流正在拖拽母船漂移，锚绳已绷紧至极限！请选择应对方案（v1.0 风险博弈机制）：</p>
-      <div class="grid-cards">
-        <div class="info-card">
-          <h4>🛢️ 引擎点火顶流稳船</h4>
-          <p style="color:#94a3b8;font-size:12px;">消耗母船 <b>1 份燃油</b> 逆流回拉至你的正上方，锚绳张力归零，继续安心深潜。</p>
-          <button type="button" class="dock-btn amber" data-action="anchor-choice" data-choice="fuel" ${STATE.resources.fuel < 1 ? 'disabled' : ''}>
-            消耗 1 燃油稳船 (余 ${Math.floor(STATE.resources.fuel)})
-          </button>
-        </div>
-        <div class="info-card">
-          <h4>⚙️ 紧急绞盘强行拉回</h4>
-          <p style="color:#94a3b8;font-size:12px;">不耗燃油，立刻将潜员高速拽回母船，但承受 <b>减压病冲击</b>，保留全部已捞背包物品。</p>
-          <button type="button" class="dock-btn action-dive" data-action="anchor-choice" data-choice="winch">
-            绞盘紧急回收返船
-          </button>
-        </div>
-        <div class="info-card">
-          <h4>📦 抛弃最重打捞件卸荷</h4>
-          <p style="color:#94a3b8;font-size:12px;">丢弃背包中最重的 1 件物品并顺锚绳上浮 35m，缓解锚绳张力。</p>
-          <button type="button" class="dock-btn" data-action="anchor-choice" data-choice="drop">
-            弃重上浮 35m
-          </button>
-        </div>
-      </div>
-    `);
-  }
-
-  // ==================== DISPATCH MODE B: SKIFF (HOOK + DUAL-BAR FISHING) ====================
-  function startSkiffExpedition() {
-    if (STATE.mode !== 'SHIP') return;
-    STATE.sailInput = 0;
-    SFX.unlock();
-    SFX.playSplash(0.7);
-
-    const sk = new SC.SkiffController({
-      startX: STATE.worldX + 16,
-      motherShipX: STATE.worldX,
-      windSpeed: STATE.weather === 'storm' ? 1.6 : 0.55,
-      currentSpeed: 0.35
-    });
-    sk.spawnCurrentBeltFlotsam(STATE.worldX + 55);
-    sk.spawnCurrentBeltFlotsam(STATE.worldX - 65);
-    if (STATE.weather === 'storm') {
-      sk.triggerStormTurnover(STATE.worldX + 85);
-    }
-    // Add 2 reef hazards for snag tactical choice
-    sk.reefs = [
-      { id: 'reef_1', x: STATE.worldX + 72, y: 16, radius: 5.5 },
-      { id: 'reef_2', x: STATE.worldX - 58, y: 18, radius: 5.5 }
-    ];
-    // Generate 3 bubbling fish shoals
-    STATE.fishShoals = [
-      { x: STATE.worldX - 42, bonusLevel: 1 },
-      { x: STATE.worldX + 46, bonusLevel: 2 },
-      { x: STATE.worldX + 105, bonusLevel: 3 }
-    ];
-
-    STATE.skiffCtrl = sk;
-    STATE.mode = 'SKIFF';
-    renderBottomDock();
-    showToast('🚣 小艇已放水！点击海面漂浮箱发射物理钩爪，或在涌泡鱼群处抛竿垂钓。', 'info');
-  }
-
-  function startFishingAtSkiff() {
-    const sk = STATE.skiffCtrl;
-    if (!sk) return;
-    const zone = getZoneAt(STATE.worldX);
-    const pool = GD.FISH_SPECIES.filter((f) => f.zones.includes(zone.id));
-    const chosen = pickRandom(pool.length ? pool : GD.FISH_SPECIES);
-
-    const greenWidth = clamp(
-      (chosen.safeZoneWidth || 0.28) + (STATE.diveGearLevel - 1) * 0.025,
-      0.2,
-      0.46
-    );
-    sk.startFishing({
-      fishId: chosen.id,
-      fishName: chosen.name,
-      baseQuality: STATE.weather === 'storm' ? 2 : 1,
-      baseWeight: 2.5,
-      baseValue: 26,
-      greenBarSize: greenWidth,
-      aggressiveness: clamp((chosen.difficultySpeed || 1.2) * 0.72, 0.65, 1.85),
-      specialEventType: chosen.type === 'special_event' ? 'CASTAWAY_OR_CLUE' : null
-    });
-    sk.activeFishing._gdSpec = chosen;
-    SFX.playSplash(0.55);
-
-    const overlay = document.getElementById('fishing-overlay');
-    const title = document.getElementById('fish-title');
-    if (title) title.textContent = `🎣 咬钩：${chosen.name}`;
-    if (overlay) overlay.style.display = 'block';
-  }
-
-  function openPostCatchModal(fishSpec, isPerfect) {
-    const overlay = document.getElementById('fishing-overlay');
-    if (overlay) overlay.style.display = 'none';
-    if (!fishSpec) return;
-
-    const opts = fishSpec.postCatchOptions;
-    const keys = ['live_keep', 'bleed_preserve', 'dissect_roe'];
-    const cardsHtml = keys.map((k) => {
-      const o = opts[k];
-      if (!o) return '';
-      return `
-        <div class="info-card">
-          <h4>${o.label}</h4>
-          <p style="font-size:12px;color:#cbd5e1;margin:0;">${o.note}</p>
-          <div style="font-size:11px;color:#fde68a;">
-            占格 ${o.gridSlots} · 重量 ${o.weightKg}kg ${o.barterValue ? `· 估值 ${o.barterValue}` : ''}
-          </div>
-          <button type="button" class="dock-btn teal" data-action="fish-post-choice" data-key="${k}">
-            选择此处理方式
-          </button>
-        </div>
-      `;
-    }).join('');
-
-    STATE._pendingFishSpec = { fishSpec, isPerfect };
-    SFX.playHookCatch();
-    openModal(`🐟 钓获成功：${fishSpec.name} ${isPerfect ? '（★完美钓鱼 收益+50%）' : ''}`, `
-      <p style="margin-top:0;color:#94a3b8;">${fishSpec.description}</p>
-      <div class="grid-cards">${cardsHtml}</div>
-    `);
-  }
-
-  function dockSkiffBackToMotherShip() {
-    const sk = STATE.skiffCtrl;
-    if (!sk) return;
-    STATE.worldX = clamp(sk.motherShipX, 0, 4650);
-    let scrapAdd = 0;
-    let waterAdd = 0;
-    let fuelAdd = 0;
-    let cropsAdd = 0;
-    let loreAdd = 0;
-
-    sk.collectedCargo.forEach((c) => {
-      if (c.type === 'oil_drum') { fuelAdd += 2; scrapAdd += 2; }
-      else if (c.type === 'freshwater') { waterAdd += 3; }
-      else if (c.type === 'storm_chest' || c.stormRare) {
-        loreAdd += 3;
-        scrapAdd += 6;
-        STATE.resources.paper += 1;
-        if (!STATE.cluesFound.abyss_log) {
-          STATE.cluesFound.abyss_log = true;
-          STATE.clueTexts.push({
-            sourceType: 'abyss_log',
-            sourceLabel: '深渊航志',
-            title: '风暴翻底的钛合金黑匣航志',
-            text: '“海平面停止上涨前的最后测绘坐标：北纬山脊线位于东向 4520m 雾墙之后。”'
-          });
-          showToast('🗺️ 从风暴深渊宝箱中发现了【深渊航志】陆地线索！', 'good');
-        }
-      } else if (c.type === 'algae') {
-        cropsAdd += 2;
-      } else {
-        scrapAdd += 5;
-        if (Math.random() < 0.35) waterAdd += 1;
-      }
-    });
-
-    STATE.resources.scrap += scrapAdd;
-    STATE.resources.water += waterAdd;
-    STATE.resources.fuel += fuelAdd;
-    STATE.resources.crops += cropsAdd;
-    STATE.resources.lore += loreAdd;
-
-    const overlay = document.getElementById('fishing-overlay');
-    if (overlay) overlay.style.display = 'none';
-
-    STATE.skiffCtrl = null;
-    STATE.mode = 'SHIP';
-    updateTopHUD();
-    renderBottomDock();
-    saveProgress();
-    SFX.playTradeSuccess();
-    showToast(`⚓ 小艇已靠泊入舱！收获 废铁+${scrapAdd} 清水+${waterAdd} 燃油+${fuelAdd} 口粮+${cropsAdd} 知识+${loreAdd}`, 'good');
-  }
-
-  // ==================== DISPATCH MODE C: TACTICAL SEA BATTLE & BOARDING ====================
-  function startSeaBattle(templateId, poiRef = null) {
-    const spec = GD.ENCOUNTERS.combatVessels.find((e) => e.id === templateId) || GD.ENCOUNTERS.combatVessels[1];
-    SFX.unlock();
-    SFX.playWaterAlarm();
-
-    const cols = clamp(spec.gridVessel.cols || 3, 2, 4);
-    const enemy = SC.NavalBattleController.createEnemyVessel({
-      id: spec.id,
-      name: spec.name,
-      cols: cols
-    });
-    // Scale enemy HP according to tier
-    const hpMult = spec.tier === 'L0' ? 0.65 : (spec.tier === 'L1' ? 0.85 : (spec.tier === 'L2' ? 1.1 : 1.4));
-    for (let r = 0; r < enemy.rows; r++) {
-      for (let c = 0; c < enemy.cols; c++) {
-        const cell = enemy.getCell(r, c);
-        if (cell) {
-          cell.maxHp = Math.round(cell.maxHp * hpMult);
-          cell.hp = cell.maxHp;
-        }
-      }
+    function closeSpatialContainer() {
+      state.activeSpatialContainer = null;
+      document.getElementById('spatialContainerPopup').classList.add('hidden');
+      renderBottomPocketBar();
     }
 
-    STATE.battleCtrl = new SC.NavalBattleController({
-      playerVessel: STATE.playerVessel,
-      enemyVessel: enemy,
-      timeScale: spec.recommendedTimeScale || 1.0,
-      playerReloadSec: 2.6,
-      enemyReloadSec: spec.tier === 'L0' ? 4.4 : 3.6,
-      autoFireWhenReady: true,
-      enemyAiEnabled: true
-    });
-    STATE.battleCtrl._spec = spec;
-    STATE.battleCtrl._poiRef = poiRef;
-    STATE.mode = 'BATTLE';
-    renderBottomDock();
-    showToast(`⚔️ 遭遇【${spec.name}】！按 Space 可随时战术暂停布置集火部位与关闭水密隔舱门。`, 'warn');
-  }
-
-  function finishBattleVictory(reason) {
-    const bc = STATE.battleCtrl;
-    if (!bc) return;
-    const spec = bc._spec;
-    if (bc._poiRef) bc._poiRef.resolved = true;
-
-    const scrapGain = Math.round(randRange(spec.lootTable.scrap[0], spec.lootTable.scrap[1])) + bc.spilledLoot.length * 3;
-    const fuelGain = Math.round(randRange(spec.lootTable.fuel[0], spec.lootTable.fuel[1]));
-    const paperGain = Math.random() < (spec.lootTable.paperChance || 0.35) ? 1 : 0;
-    STATE.resources.scrap += scrapGain;
-    STATE.resources.fuel += fuelGain;
-    STATE.resources.paper += paperGain;
-    STATE.resources.lore += 2;
-
-    let clueNote = '';
-    if (spec.tier === 'L3' && !STATE.cluesFound.relic_rubbing) {
-      STATE.cluesFound.relic_rubbing = true;
-      STATE.clueTexts.push({
-        sourceType: 'relic_rubbing',
-        sourceLabel: '旧物拓印',
-        title: '铁礁号舰桥青铜海图拓片',
-        text: '旗舰海图室烙印着旧世界等高线：海拔 880 米以上的山脊就在东经迷雾带 4520m！'
-      });
-      clueNote = '<div class="tag-chip gold">🗺️ 夺获旗舰青铜海图拓片（陆地线索 +1）！</div>';
-    }
-
-    STATE.battleCtrl = null;
-    STATE.mode = 'SHIP';
-    SFX.playVictory();
-    updateTopHUD();
-    renderBottomDock();
-    saveProgress();
-
-    openModal('🏆 海战胜利结算', `
-      <p>敌舰【${spec.name}】已${reason === 'BOARDED' ? '被我方跳帮接管控制' : '进水倾覆沉没'}！</p>
-      <div class="info-card">
-        <div>缴获战利品：⚙️废铁 +${scrapGain} · 🛢️燃油 +${fuelGain} · 📜纸卷 +${paperGain} · 🔬知识 +2</div>
-        ${clueNote}
-      </div>
-    `);
-  }
-
-  // Short-Scene Boarding Encounter (Dialogue + Inverted-Price Barter Trade + Crew Recruitment)
-  function startBoardingEncounter(templateId, poiRef = null) {
-    const enc = GD.ENCOUNTERS.boardingEvents.find((b) => b.id === templateId) || GD.ENCOUNTERS.boardingEvents[0];
-    STATE.boardingCtx = {
-      enc: enc,
-      poiRef: poiRef,
-      nodeId: enc.dialogueTree.entryNode,
-      bypassBoycott: false,
-      discountMult: 1.0,
-      stocks: JSON.parse(JSON.stringify(enc.tradeInventory || []))
-    };
-    renderBoardingModal();
-  }
-
-  function renderBoardingModal() {
-    const ctx = STATE.boardingCtx;
-    if (!ctx) return;
-    const node = ctx.enc.dialogueTree.nodes[ctx.nodeId];
-    if (!node) {
-      closeModal();
-      return;
-    }
-
-    const choicesHtml = (node.choices || []).map((ch, idx) => {
-      if (ch.reqMutationMax !== undefined && STATE.atollRejection > ch.reqMutationMax && !ctx.bypassBoycott) {
-        return '';
+    function renderSpatialContainerDom() {
+      const popup = document.getElementById('spatialContainerPopup');
+      if (!state.activeSpatialContainer || state.titleOpen || state.modalOpen || state.cgPlayer.open) {
+        popup.classList.add('hidden');
+        return;
       }
-      if (ch.reqMutationMin !== undefined && STATE.atollRejection < ch.reqMutationMin) {
-        return '';
-      }
-      let canAfford = true;
-      if (ch.give) {
-        Object.keys(ch.give).forEach((rk) => {
-          if ((STATE.resources[rk] || 0) < ch.give[rk]) canAfford = false;
-        });
-      }
-      if (ch.reqAnyResource) {
-        canAfford = Object.keys(ch.reqAnyResource).some((rk) => (STATE.resources[rk] || 0) >= ch.reqAnyResource[rk]);
-      }
-      return `
-        <button type="button" class="dock-btn" style="width:100%;justify-content:flex-start;text-align:left;"
-          data-action="boarding-choice" data-idx="${idx}" ${!canAfford ? 'disabled' : ''}>
-          ➤ ${ch.label}
-        </button>
-      `;
-    }).join('');
+      const info = getContainerSlotsByKey(state.activeSpatialContainer);
+      if (!info) { popup.classList.add('hidden'); return; }
 
-    openModal(`🤝 接舷登船：${ctx.enc.name}`, `
-      <div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:12px;">
-        <img src="${ASSETS.sprites.npc_atoll_trader || ''}" style="width:52px;height:52px;image-rendering:pixelated;background:#132a42;border-radius:8px;padding:4px;border:1px solid #38bdf8;" alt="" />
-        <div class="info-card" style="flex:1;">
-          <div style="color:#fde68a;font-weight:700;">${node.speaker}</div>
-          <div style="color:#e2e8f0;">${node.text}</div>
-        </div>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        ${choicesHtml}
-      </div>
-    `);
-  }
+      popup.classList.remove('hidden');
+      popup.style.width = info.cols === 4 ? '218px' : (info.cols === 2 ? '146px' : '186px');
+      document.getElementById('spatialTitle').textContent = info.title;
+      const grid = document.getElementById('spatialGrid');
+      grid.className = `grid gap-1 ${info.cols === 4 ? 'grid-cols-4' : (info.cols === 2 ? 'grid-cols-2' : 'grid-cols-3')}`;
+      grid.innerHTML = '';
 
-  function openInvertedTradePanel() {
-    const ctx = STATE.boardingCtx;
-    if (!ctx) return;
-    const effRej = ctx.bypassBoycott ? 0 : STATE.atollRejection;
-    const rejPenalty = Math.round(effRej * 0.45);
-
-    const rowsHtml = ctx.stocks.map((st, idx) => {
-      const resDef = GD.RESOURCES[st.itemId];
-      if (!resDef) return '';
-      const buyScrapCost = Math.max(2, Math.ceil((resDef.baseValue * (st.priceMultiplier || 1) * ctx.discountMult * (1 + rejPenalty / 100)) / 2));
-      return `
-        <div class="info-card">
-          <h4>${resDef.name} (库存 ${st.stock})</h4>
-          <div style="font-size:12px;color:#94a3b8;">倒挂基准价：<b>${resDef.baseValue}</b> · 当前我方拥有：<b>${Math.floor(STATE.resources[st.itemId] || 0)}</b></div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="hud-btn primary" data-action="trade-buy" data-idx="${idx}" data-cost="${buyScrapCost}"
-              ${st.stock <= 0 || STATE.resources.scrap < buyScrapCost ? 'disabled' : ''}>
-              用 ${buyScrapCost} 废铁换 1 ${resDef.name}
-            </button>
-            ${st.itemId !== 'scrap' ? `
-              <button type="button" class="hud-btn amber" data-action="trade-sell" data-idx="${idx}"
-                ${(STATE.resources[st.itemId] || 0) < 1 ? 'disabled' : ''}>
-                卖 1 ${resDef.name} 换 +${Math.max(2, Math.floor(resDef.baseValue * 0.42))} 废铁
-              </button>
-            ` : ''}
-          </div>
-        </div>
-      `;
-    }).join('');
-
-    openModal(`⚖️ 倒挂物价交易舱 — ${ctx.enc.name}`, `
-      <div style="margin-bottom:10px;font-size:12px;color:#cbd5e1;">
-        世界规则：<b>黑泥土(60) &gt; 活性种子(45) &gt; 旧世纸卷(28) &gt; 纯净淡水(18) &gt;&gt; 金属废铁(2)</b>。
-        当前环礁改造排斥溢价：<b>${ctx.bypassBoycott ? '0% (黑土/良种贵客免溢价)' : '+' + rejPenalty + '%'}</b>
-      </div>
-      <div class="grid-cards">${rowsHtml}</div>
-      <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-        <button type="button" class="dock-btn" data-action="boarding-back">返回甲板对话</button>
-      </div>
-    `);
-  }
-
-  // ==================== SHIP BUILD, RESEARCH & 3 UPGRADE TREES MODAL ====================
-  function openShipAndUpgradeModal(tab = 'rooms') {
-    STATE.activeShopTab = tab;
-    const tabsHtml = `
-      <div class="tab-bar">
-        <button type="button" class="tab-pill ${tab === 'rooms' ? 'active' : ''}" data-action="shop-tab" data-tab="rooms">🏗️ 侧剖船舱建造</button>
-        <button type="button" class="tab-pill ${tab === 'research' ? 'active' : ''}" data-action="shop-tab" data-tab="research">🔬 旧世遗物研究 (${STATE.storedRelics.length})</button>
-        <button type="button" class="tab-pill ${tab === 'gear' ? 'active' : ''}" data-action="shop-tab" data-tab="gear">🤿 潜具与船体升级</button>
-        <button type="button" class="tab-pill ${tab === 'mutate' ? 'active' : ''}" data-action="shop-tab" data-tab="mutate">🧬 深海身体改造</button>
-      </div>
-    `;
-
-    let bodyHtml = '';
-    if (tab === 'rooms') {
-      const cols = STATE.playerVessel ? STATE.playerVessel.cols : 3;
-      const layerNames = ['上甲板层 (火炮/操舵)', '主舱吃水层 (生产/科研)', '底舱龙骨层 (排泵/储物)'];
-      let gridHtml = '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">';
-      for (let r = 0; r < 3; r++) {
-        gridHtml += `<div><div style="font-size:11px;color:#94a3b8;margin-bottom:4px;">${layerNames[r]}</div><div style="display:grid;grid-template-columns:repeat(${cols}, 1fr);gap:8px;">`;
-        for (let c = 0; c < cols; c++) {
-          const key = r + '_' + c;
-          const inst = STATE.installedRooms[key];
-          const rDef = inst ? GD.SHIP_ROOMS.find((x) => x.id === inst.roomId) : null;
-          gridHtml += `
-            <div class="info-card" style="padding:8px;">
-              <div style="font-weight:700;color:#fef08a;">[${r + 1}-${c + 1}] ${rDef ? rDef.name + ' Lv.' + inst.level : '空置舱位'}</div>
-              <div style="font-size:11px;color:#94a3b8;">${rDef ? rDef.description.slice(0, 34) + '…' : '可加装新功能舱室'}</div>
-              <div style="display:flex;gap:4px;flex-wrap:wrap;">
-                <button type="button" class="hud-btn" data-action="pick-slot-build" data-slot="${key}">改装舱室</button>
-                ${inst && inst.level < 3 ? `<button type="button" class="hud-btn primary" data-action="upgrade-room" data-slot="${key}">升Lv.${inst.level + 1} (12废铁)</button>` : ''}
-              </div>
-            </div>
-          `;
-        }
-        gridHtml += '</div></div>';
-      }
-      gridHtml += '</div>';
-      gridHtml += `
-        <div class="info-card">
-          <h4>🕸️ 船侧外挂集渣网 (${STATE.hasSlagNet ? '已挂载·航行自动拦截浮物' : '未建造'})</h4>
-          <div style="font-size:12px;color:#94a3b8;">航行时自动打捞海面废铁与藻团，但增加船体水阻（航速 -12%），风暴天可能破损需修补。</div>
-          ${!STATE.hasSlagNet ? `<button type="button" class="hud-btn teal" data-action="build-slag-net" ${STATE.resources.scrap < 14 ? 'disabled' : ''}>建造外挂集渣网 (14废铁)</button>` : '<span class="tag-chip pos">运行中</span>'}
-        </div>
-      `;
-      bodyHtml = gridHtml;
-    } else if (tab === 'research') {
-      if (!STATE.storedRelics.length) {
-        bodyHtml = `<div class="info-card"><p>当前没有待解析的完整遗物。派遣潜员深入 <b>暮光带 / 沉城带 (160m+)</b> 切割完整箱体带回后，可在此转化为【旧世知识点】与新舱室蓝图！</p></div>`;
-      } else {
-        bodyHtml = `<div class="grid-cards">` + STATE.storedRelics.map((rel, i) => `
-          <div class="info-card">
-            <h4>📦 ${rel.name}</h4>
-            <div style="font-size:12px;color:#94a3b8;">${rel.description}</div>
-            <div style="font-size:12px;color:#7dd3fc;">解析产出：🔬知识点 +${(rel.researchOutput && rel.researchOutput.lore) || 4}</div>
-            <button type="button" class="hud-btn primary" data-action="research-relic" data-idx="${i}">立即拆解研究</button>
-          </div>
-        `).join('') + `</div>`;
-      }
-    } else if (tab === 'gear') {
-      const nextDive = GD.UPGRADES.diveGear[STATE.diveGearLevel];
-      const nextHull = GD.UPGRADES.shipHull[STATE.shipHullLevel];
-      bodyHtml = `
-        <div class="grid-cards">
-          <div class="info-card">
-            <h4>🤿 潜具成长线 (当前 Lv.${STATE.diveGearLevel}/5)</h4>
-            <div style="font-size:12px;color:#cbd5e1;">当前：<b>${getDiveGearSpec().name}</b>（气量 ${getDiveGearSpec().stats.maxOxygenSec}s · 背包 ${getDiveGearSpec().stats.bagSlots + 2}格）</div>
-            ${nextDive ? `
-              <div style="font-size:12px;color:#fde68a;">下一级：${nextDive.name}（气量 ${nextDive.stats.maxOxygenSec}s · 移速提升）</div>
-              <button type="button" class="dock-btn action-dive" data-action="upgrade-dive-gear">
-                升级潜具 (耗 ${nextDive.cost.scrap || 14}废铁 + ${nextDive.cost.lore || 3}知识)
-              </button>
-            ` : '<span class="tag-chip pos">已达最高阶深渊潜具</span>'}
-          </div>
-          <div class="info-card">
-            <h4>🚢 船体龙骨成长线 (当前 Lv.${STATE.shipHullLevel}/5)</h4>
-            <div style="font-size:12px;color:#cbd5e1;">当前：<b>${getHullSpec().name}</b>（舱列 ${STATE.playerVessel.cols}×3层）</div>
-            ${nextHull ? `
-              <div style="font-size:12px;color:#fde68a;">下一级：${nextHull.name}（扩展船体容量与储备浮力）</div>
-              <button type="button" class="dock-btn teal" data-action="upgrade-ship-hull">
-                扩建龙骨 (耗 ${nextHull.cost.scrap || 20}废铁 + ${nextHull.cost.lore || 4}知识)
-              </button>
-            ` : '<span class="tag-chip pos">已达最高阶方舟船体</span>'}
-          </div>
-        </div>
-      `;
-    } else if (tab === 'mutate') {
-      bodyHtml = `
-        <p style="margin-top:0;font-size:12px;color:#cbd5e1;">
-          <b>世界法则二（身体改造的代价）</b>：为了在 300 米深渊存活，你必须将身体改得不再像人类。改造越深水下能力越强，但环礁排斥度越高（排斥 ≥60% 时需出示<b>黑泥土/种子</b>硬通货才可强行开市）。
-        </p>
-        <div class="grid-cards">
-          ${GD.UPGRADES.bodyMods.map((m) => {
-            const owned = hasMutation(m.id);
-            const cWater = (m.cost && m.cost.water) || 2;
-            const cLore = (m.cost && m.cost.lore) || 4;
-            return `
-              <div class="info-card">
-                <h4>🧬 ${m.name} ${owned ? '<span class="tag-chip pos">已进化</span>' : ''}</h4>
-                <div style="font-size:12px;color:#cbd5e1;">${m.description}</div>
-                <div style="font-size:11px;color:#fca5a5;">改造度 +${m.mutationScore}% · 环礁排斥 +${m.atollRejection}%</div>
-                ${!owned ? `
-                  <button type="button" class="hud-btn primary" data-action="unlock-mutation" data-mod="${m.id}"
-                    ${STATE.resources.water < cWater || STATE.resources.lore < cLore ? 'disabled' : ''}>
-                    接受改造 (${cWater}清水 + ${cLore}知识)
-                  </button>
-                ` : ''}
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `;
-    }
-
-    openModal('🛠️ 方舟造船厂、遗物研究与深海进化', tabsHtml + bodyHtml);
-  }
-
-  function openSlotBuildPicker(slotKey) {
-    const r = parseInt(slotKey.split('_')[0], 10);
-    const candidates = GD.SHIP_ROOMS.filter((rm) => !rm.isExternalMount && rm.allowedLayers.includes(r));
-    const html = `
-      <p style="margin-top:0;">为舱位 <b>[${r + 1}-${parseInt(slotKey.split('_')[1], 10) + 1}]</b> 选择要建造或替换的模块：</p>
-      <div class="grid-cards">
-        ${candidates.map((rm) => {
-          const sc = (rm.buildCost && rm.buildCost.scrap) || 10;
-          return `
-            <div class="info-card">
-              <h4>${rm.name}</h4>
-              <div style="font-size:12px;color:#94a3b8;">${rm.description}</div>
-              <button type="button" class="hud-btn primary" data-action="confirm-slot-room" data-slot="${slotKey}" data-room="${rm.id}" data-scrap="${sc}"
-                ${STATE.resources.scrap < sc ? 'disabled' : ''}>
-                建造 (${sc} 废铁)
-              </button>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-    openModal('🏗️ 选择舱室模块', html);
-  }
-
-  // Crew Roster & Sea Chart & Help/Credits Modals
-  function openCrewModal() {
-    const cards = STATE.roster.map((c) => {
-      const sp = (CREW_SPRITE_MAP[c.id] && ASSETS.sprites[CREW_SPRITE_MAP[c.id][0]]) || ASSETS.sprites.crew_captain_1;
-      const traitsHtml = (c.traits || []).map((t) =>
-        `<span class="tag-chip ${t.type === 'positive' ? 'pos' : 'neg'}">${t.name}：${t.effectDesc}</span>`
-      ).join(' ');
-      return `
-        <div class="info-card">
-          <div style="display:flex;gap:10px;align-items:center;">
-            <img src="${sp}" style="width:40px;height:40px;image-rendering:pixelated;background:#10253a;border-radius:6px;padding:3px;" alt="" />
-            <div>
-              <h4 style="margin:0;">${c.name} · <span style="color:#7dd3fc;font-size:12px;">${c.title}</span></h4>
-              <div style="font-size:11px;color:#fde68a;">擅长岗位：${c.preferredRole} · 立场：${c.mutationStance ? c.mutationStance.label : '中立'}</div>
-            </div>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:4px;">${traitsHtml}</div>
-          <div style="font-size:11px;color:#94a3b8;font-style:italic;">${c.recruitQuote || ''}</div>
-        </div>
-      `;
-    }).join('');
-
-    openModal(`👥 在船船员名册 (${STATE.roster.length}人 · 双面特质系统)`, `<div class="grid-cards">${cards}</div>`);
-  }
-
-  function openSeaChartModal() {
-    const pct = clamp((STATE.worldX / 4600) * 100, 0, 100);
-    const poiMarkers = STATE.worldPOIs.map((p) => {
-      const left = clamp((p.x / 4600) * 100, 2, 98);
-      const color = p.resolved ? '#64748b' : (p.kind === 'COMBAT' ? '#ef4444' : (p.kind === 'DRYLAND' ? '#22c55e' : '#fbbf24'));
-      return `<div title="${p.label} (${p.x}m)" style="position:absolute;left:${left}%;top:36px;transform:translateX(-50%);width:10px;height:10px;border-radius:50%;background:${color};border:2px solid #fff;"></div>`;
-    }).join('');
-
-    const cluesHtml = STATE.clueTexts.length
-      ? STATE.clueTexts.map((cl) => `<div class="info-card"><h4>🗺️ [${cl.sourceLabel}] ${cl.title}</h4><div style="font-size:12px;color:#cbd5e1;">${cl.text}</div></div>`).join('')
-      : `<div class="info-card"><div style="color:#94a3b8;">尚未拼出陆地坐标线索。可通过：①下潜沉城打捞保险匣/石碑拓印 ②风暴天小艇捞深渊航志 ③登船向环礁老水手换取口述传闻。</div></div>`;
-
-    openModal('🗺️ 连续横截面投影海图 (0m — 4600m 云端山巅)', `
-      <div style="margin-bottom:14px;">
-        <div style="display:flex;justify-content:space-between;font-size:12px;color:#94a3b8;margin-bottom:4px;">
-          <span>0m 浅滩沉郊</span><span>1100m 锈蚀油井带</span><span>2400m 沉没大教堂</span><span>3800m-4600m 迷雾山巅陆地</span>
-        </div>
-        <div style="position:relative;height:64px;background:linear-gradient(90deg,#0c4a6e,#1e3a5f,#172554,#064e3b);border:1px solid #38bdf8;border-radius:8px;overflow:hidden;">
-          ${poiMarkers}
-          <div style="position:absolute;left:${pct}%;top:10px;transform:translateX(-50%);color:#fff;font-size:11px;font-weight:800;white-space:nowrap;">
-            🚢 方舟号 (${Math.round(STATE.worldX)}m)
-          </div>
-        </div>
-        <div style="display:flex;gap:12px;font-size:11px;color:#94a3b8;margin-top:6px;flex-wrap:wrap;">
-          <span>🟡 商船/幸存者登船点</span>
-          <span>🔴 烟民海战拦截舰</span>
-          <span>🟢 4520m 山巅陆地终点</span>
-          <span>🔥 烟民追兵热度：<b>${STATE.pursuitHeat}%</b></span>
-        </div>
-      </div>
-      <h4 style="margin:8px 0;">已收集的三源陆地线索 (${countClues()}/3)</h4>
-      <div class="grid-cards">${cluesHtml}</div>
-      <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-        <span style="font-size:12px;color:#94a3b8;">快速航段跃迁（消耗燃油加速巡航至东向海域）：</span>
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="hud-btn amber" data-action="fast-sail" data-dx="450" ${STATE.resources.fuel < 2 ? 'disabled' : ''}>⏩ 烧 2 燃油东进 +450m</button>
-          <button type="button" class="hud-btn danger" data-action="reset-voyage">🔄 开启新航程</button>
-        </div>
-      </div>
-    `);
-  }
-
-  function openHelpAndCreditsModal() {
-    const creditsList = (ASSETS.meta || []).map((m) =>
-      `<li><b>${m.pack || m.name || 'Open Source Pack'}</b> — ${m.author || 'CC0 Author'} (${m.license || 'CC0 1.0'})</li>`
-    ).join('');
-
-    openModal('❓《沉城 Sunken City》v1.0 玩法指南与开源素材致谢', `
-      <div style="display:flex;flex-direction:column;gap:10px;">
-        <div class="info-card">
-          <h4>🎯 核心目标与对 v0.9 文档的四项高可玩性重构</h4>
-          <ul style="margin:4px 0;padding-left:18px;font-size:12px;color:#cbd5e1;">
-            <li><b>连续横截面一镜到底</b>：母船、360m四层深潜、小艇物理钩索+双条搏鱼、可暂停部位海战全部运行在同一张连续海洋坐标上。</li>
-            <li><b>真实 BFS 进水与水密门</b>：直接点击母船舱室间的隔舱门即可开关阻断海水蔓延；底舱排泵与机械师实时抽水修补对冲。</li>
-            <li><b>锚绳满张力三选一博弈</b>：废除 v0.9 断锚丢船死档，改为烧油顶流 / 绞盘急拉(减压代价) / 弃重卸荷。</li>
-            <li><b>三源线索登顶山巅</b>：收集【幸存者口述 + 旧物拓印 + 深渊航志】并向东航行至 <b>4520m 云端山巅</b> 即可通关主线并解锁无尽涨潮模式！</li>
-          </ul>
-        </div>
-        <div class="info-card">
-          <h4>⌨️ 快捷键与触控操作</h4>
-          <div style="font-size:12px;color:#cbd5e1;">
-            <b>母船态</b>：A/D 西航东航 · 点击舱间水密门开关 · 点击下方按钮派遣【深潜 / 放小艇 / 迎战接舷】<br/>
-            <b>深潜态</b>：WASD/方向键游动 · Shift 冲刺 · E 切割发光遗物 · 鼠标点击水下发射鱼叉 · F 开关探照灯<br/>
-            <b>小艇态</b>：A/D 划艇 · 鼠标点击海面漂浮箱发射物理钩爪 · 涌泡处点【抛竿搏鱼】按住空格控张力<br/>
-            <b>海战态</b>：Space 随时切换【战术暂停 / 1x】 · 点选敌船四大部位集火 · 点我方水密门损管
-          </div>
-        </div>
-        <div class="info-card">
-          <h4>🎨 联网收录的 12 套真实开源像素素材包 (共 152 个精灵 · CC0 / MIT)</h4>
-          <ul style="margin:4px 0;padding-left:18px;font-size:11px;color:#94a3b8;">
-            ${creditsList || '<li>Kenney Pirate Pack, Fish Pack, Pixel Platformer, Tiny Dungeon/Town (CC0 1.0), Ansimuz Underwater Diving (CC0), DCSS Crawl Tiles (CC0), Pixelarticons (MIT)</li>'}
-          </ul>
-        </div>
-      </div>
-    `);
-  }
-
-  function runProductionCycle() {
-    STATE.dayCycle += 1;
-    let waterMade = 0;
-    let cropsMade = 0;
-    let loreMade = 0;
-
-    Object.keys(STATE.installedRooms).forEach((k) => {
-      const rm = STATE.installedRooms[k];
-      if (rm.roomId === 'water_distiller') waterMade += 1 + rm.level;
-      if (rm.roomId === 'algae_oxy_vat') cropsMade += 1;
-      if (rm.roomId === 'soil_seedbed' && STATE.resources.soil >= 1) cropsMade += 1 + rm.level;
-      if (rm.roomId === 'relic_lab') loreMade += 1;
-    });
-
-    // Wash 1 oily salvage item automatically if bilge pump works
-    let washedMsg = '';
-    if (STATE.unwashedSalvage.length > 0) {
-      const item = STATE.unwashedSalvage.shift();
-      STATE.resources.scrap += 6;
-      STATE.resources.fuel += 1;
-      if (item.researchOutput) STATE.storedRelics.push(item);
-      washedMsg = ` · 洗净油污件【${item.name}】`;
-    }
-
-    const crewNeedWater = Math.max(1, Math.ceil(STATE.roster.length * 0.65));
-    const crewNeedFood = Math.max(1, Math.ceil(STATE.roster.length * 0.65));
-
-    STATE.resources.water = Math.max(0, STATE.resources.water + waterMade - crewNeedWater);
-    STATE.resources.crops = Math.max(0, STATE.resources.crops + cropsMade - crewNeedFood);
-    STATE.resources.lore += loreMade;
-
-    // Repair minor ship damage
-    if (STATE.playerVessel) {
-      for (let r = 0; r < STATE.playerVessel.rows; r++) {
-        for (let c = 0; c < STATE.playerVessel.cols; c++) {
-          const cell = STATE.playerVessel.getCell(r, c);
-          if (cell && cell.exists) {
-            cell.hp = Math.min(cell.maxHp, cell.hp + 25);
-            cell.breach = Math.max(0, cell.breach - 0.5);
-          }
-        }
-      }
-    }
-
-    // Rotate weather dynamically
-    const roll = Math.random();
-    STATE.weather = roll < 0.28 ? 'storm' : (roll < 0.52 ? 'fog' : 'clear');
-
-    SFX.playPump();
-    updateTopHUD();
-    renderBottomDock();
-    saveProgress();
-    showToast(`⏳ 第 ${STATE.dayCycle} 日结算：产水+${waterMade} 口粮+${cropsMade} 知识+${loreMade}（船员消耗 水-${crewNeedWater} 粮-${crewNeedFood}）${washedMsg}`, 'good');
-  }
-
-  function checkDrylandVictory() {
-    const clues = countClues();
-    openModal('⛰️ 抵达海拔线之上的山巅陆地！', `
-      <div style="display:flex;flex-direction:column;gap:10px;">
-        <div class="info-card" style="border-color:#22c55e;">
-          <h4>🌱 “原来陆地不是平原，而是还没有被淹没的云端山脊！”</h4>
-          <p style="color:#e2e8f0;font-size:13px;">
-            拼装方舟号的龙骨终于擦上了干燥坚硬的花岗岩礁岸！船员们第一次踏上不会摇晃的实地。
-            你已收集三源陆地线索：<b>${clues}/3</b> ${clues >= 3 ? '（★ 完美真结局：三源海图完全印证！）' : '（探索发现结局：凭勇气穿越迷雾直抵山巅！）'}
-          </p>
-          <div style="font-size:12px;color:#fde68a;">
-            当前航程天数：第 ${STATE.dayCycle} 日 · 在船船员：${STATE.roster.length} 人 · 身体改造度：${STATE.mutationScore}%
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="dock-btn action-skiff" data-action="enter-endless">🌊 补给黑土与淡水，开启结局后【无尽涨潮出海】</button>
-          <button type="button" class="dock-btn" data-action="close-modal">留在此处继续探索</button>
-        </div>
-      </div>
-    `);
-    STATE.drylandReached = true;
-    SFX.playVictory();
-    saveProgress();
-  }
-
-  // ==================== MODAL HELPERS ====================
-  function openModal(titleText, innerHtml) {
-    const bd = document.getElementById('modal-backdrop');
-    const ti = document.getElementById('modal-title');
-    const bo = document.getElementById('modal-body');
-    if (ti) ti.innerHTML = titleText;
-    if (bo) bo.innerHTML = innerHtml;
-    if (bd) bd.style.display = 'flex';
-  }
-
-  function closeModal() {
-    const bd = document.getElementById('modal-backdrop');
-    if (bd) bd.style.display = 'none';
-    STATE.anchorDilemmaOpen = false;
-  }
-
-  function isModalOpen() {
-    const bd = document.getElementById('modal-backdrop');
-    return Boolean(bd && bd.style.display === 'flex');
-  }
-
-  // ==================== UNIFIED EVENT DELEGATION ====================
-  function setupControls() {
-    document.getElementById('btn-open-chart').addEventListener('click', () => { SFX.unlock(); openSeaChartModal(); });
-    document.getElementById('btn-open-ship').addEventListener('click', () => { SFX.unlock(); openShipAndUpgradeModal('rooms'); });
-    document.getElementById('btn-open-crew').addEventListener('click', () => { SFX.unlock(); openCrewModal(); });
-    document.getElementById('btn-open-help').addEventListener('click', () => { SFX.unlock(); openHelpAndCreditsModal(); });
-    document.getElementById('btn-modal-close').addEventListener('click', closeModal);
-    document.getElementById('modal-backdrop').addEventListener('click', (ev) => {
-      if (ev.target && ev.target.id === 'modal-backdrop') closeModal();
-    });
-
-    document.getElementById('btn-toggle-sound').addEventListener('click', () => {
-      SFX.unlock();
-      const muted = SFX.toggleMute();
-      const lbl = document.getElementById('lbl-sound');
-      if (lbl) lbl.textContent = muted ? '静音' : '音';
-    });
-
-    // Fishing hold button
-    const reelBtn = document.getElementById('btn-reel-hold');
-    const setReel = (holding) => {
-      if (STATE.skiffCtrl && STATE.skiffCtrl.activeFishing) {
-        STATE.skiffCtrl.activeFishing.setReelInput(holding);
-      }
-    };
-    reelBtn.addEventListener('pointerdown', () => setReel(true));
-    window.addEventListener('pointerup', () => setReel(false));
-    document.getElementById('btn-fish-cancel').addEventListener('click', () => {
-      if (STATE.skiffCtrl) STATE.skiffCtrl.activeFishing = null;
-      document.getElementById('fishing-overlay').style.display = 'none';
-    });
-
-    // Virtual D-Pad for touch diving
-    const pad = document.getElementById('touch-pad');
-    pad.querySelectorAll('.dpad-btn').forEach((btn) => {
-      const dir = btn.getAttribute('data-dir');
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        if (dir in STATE.dpad) STATE.dpad[dir] = true;
-      });
-      btn.addEventListener('pointerup', () => { if (dir in STATE.dpad) STATE.dpad[dir] = false; });
-      btn.addEventListener('pointerleave', () => { if (dir in STATE.dpad) STATE.dpad[dir] = false; });
-    });
-
-    // Delegated actions for bottom dock & modal buttons
-    document.body.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('[data-action]');
-      if (!btn || btn.disabled) return;
-      SFX.unlock();
-      const act = btn.getAttribute('data-action');
-
-      if (act === 'close-modal') { closeModal(); return; }
-      if (act === 'sail-west') { STATE.sailInput = STATE.sailInput < 0 ? 0 : -1; renderBottomDock(); }
-      else if (act === 'sail-stop') { STATE.sailInput = 0; renderBottomDock(); }
-      else if (act === 'sail-east') { STATE.sailInput = STATE.sailInput > 0 ? 0 : 1; renderBottomDock(); }
-      else if (act === 'start-dive') { startDiveExpedition(); }
-      else if (act === 'start-skiff') { startSkiffExpedition(); }
-      else if (act === 'run-cycle') { runProductionCycle(); }
-      else if (act === 'trigger-poi') {
-        const poi = findNearbyPOI();
-        if (!poi) return;
-        STATE.sailInput = 0;
-        if (poi.kind === 'COMBAT') startSeaBattle(poi.templateId, poi);
-        else if (poi.kind === 'BOARDING') startBoardingEncounter(poi.templateId, poi);
-        else if (poi.kind === 'DRYLAND') checkDrylandVictory();
-      }
-      else if (act === 'dive-cut') { tryCutNearestSalvage(); }
-      else if (act === 'dive-harpoon') {
-        if (STATE.diveCtrl) {
-          STATE.diveCtrl.fireHarpoon(0);
-          SFX.playHarpoon();
-        }
-      }
-      else if (act === 'dive-lamp') {
-        if (STATE.diveCtrl) {
-          STATE.diveCtrl.input.lampOn = !STATE.diveCtrl.input.lampOn;
-          showToast(STATE.diveCtrl.input.lampOn ? '🔦 深潜探照灯已开启' : '🔦 探照灯已关闭（降低深海声光暴露）', 'info');
-        }
-      }
-      else if (act === 'toggle-dpad') {
-        const p = document.getElementById('touch-pad');
-        if (p) p.style.display = p.style.display === 'grid' ? 'none' : 'grid';
-      }
-      else if (act === 'dive-surface') {
-        const canClean = STATE.diveCtrl && STATE.diveCtrl.y <= 22;
-        if (!canClean && STATE.diveCtrl) {
-          STATE.diveCtrl.hp = Math.max(15, STATE.diveCtrl.hp - 18);
-          SFX.playDecompressionWarn();
-        }
-        finishDiveAndSettle(false);
-      }
-      else if (act === 'anchor-choice') {
-        const ch = btn.getAttribute('data-choice');
-        const d = STATE.diveCtrl;
-        closeModal();
-        if (!d) return;
-        if (ch === 'fuel' && STATE.resources.fuel >= 1) {
-          STATE.resources.fuel -= 1;
-          d.shipX = d.x;
-          d.anchorTension = 0;
-          updateTopHUD();
-          showToast('🛢️ 母船点火逆流回位，锚绳张力已解除！', 'good');
-        } else if (ch === 'winch') {
-          SFX.playDecompressionWarn();
-          finishDiveAndSettle(false);
-        } else {
-          if (d.inventory.length > 0) {
-            d.inventory.sort((a, b) => b.weight - a.weight);
-            const dropped = d.inventory.shift();
-            d.usedBackpackSlots = Math.max(0, d.usedBackpackSlots - dropped.slots);
-            d.cargoWeight = Math.max(0, d.cargoWeight - dropped.weight);
-          }
-          d.y = Math.max(8, d.y - 38);
-          d.anchorTension = 0.4;
-          showToast('📦 已弃重并顺锚绳上浮 38m，张力回落。', 'warn');
-        }
-      }
-      else if (act === 'skiff-left') { if (STATE.skiffCtrl) STATE.skiffCtrl.x -= 16; }
-      else if (act === 'skiff-right') { if (STATE.skiffCtrl) STATE.skiffCtrl.x += 16; }
-      else if (act === 'skiff-hook') {
-        if (STATE.skiffCtrl && STATE.skiffCtrl.grappleHook.state === 'IDLE') {
-          STATE.skiffCtrl.throwHook(0.28, 0.85);
-          SFX.playHookThrow();
-        }
-      }
-      else if (act === 'skiff-fish') { startFishingAtSkiff(); }
-      else if (act === 'skiff-dock') { dockSkiffBackToMotherShip(); }
-      else if (act === 'snag-choice') {
-        const c = btn.getAttribute('data-choice');
-        if (STATE.skiffCtrl) {
-          STATE.skiffCtrl.grappleHook.resolveReefSnag(c, STATE.skiffCtrl);
-          closeModal();
-          showToast('已处理暗礁挂底状态。', 'info');
-        }
-      }
-      else if (act === 'fish-post-choice') {
-        const key = btn.getAttribute('data-key');
-        const pending = STATE._pendingFishSpec;
-        closeModal();
-        if (!pending) return;
-        const opt = pending.fishSpec.postCatchOptions[key];
-        const mult = pending.isPerfect ? 1.5 : 1.0;
-        if (opt) {
-          if (opt.cost && opt.cost.water) STATE.resources.water = Math.max(0, STATE.resources.water - opt.cost.water);
-          const y = opt.yield || {};
-          if (y.foodRation) STATE.resources.crops += Math.ceil(y.foodRation * mult);
-          if (y.water) STATE.resources.water += Math.ceil(y.water * mult);
-          if (y.scrap) STATE.resources.scrap += Math.ceil(y.scrap * mult);
-          if (y.paper) STATE.resources.paper += y.paper;
-          if (y.lore) STATE.resources.lore += y.lore;
-          if (opt.barterValue) STATE.resources.scrap += Math.max(2, Math.round((opt.barterValue * mult) / 5));
-          if (y.recruitChance && pending.fishSpec.eventMeta && pending.fishSpec.eventMeta.candidateCrewIds) {
-            const candId = pending.fishSpec.eventMeta.candidateCrewIds.find((id) => !STATE.roster.some((r) => r.id === id));
-            if (candId) {
-              const cObj = GD.CREW_POOL.find((c) => c.id === candId);
-              if (cObj) {
-                STATE.roster.push(JSON.parse(JSON.stringify(cObj)));
-                rebuildPlayerVessel();
-                showToast(`🎉 新船员【${cObj.name}】获救登船加入队伍！`, 'good');
-              }
+      info.slots.forEach((slot, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pixel-slot w-11 h-11 rounded relative flex items-center justify-center';
+        if (slot && ITEMS_DB[slot.id]) {
+          const item = ITEMS_DB[slot.id];
+          btn.title = `${item.name} x${slot.qty}（点击拿入下方随身栏）`;
+          btn.innerHTML = `<canvas width="40" height="40" class="pixel-img w-8 h-8"></canvas>
+                           <span class="absolute bottom-0.5 right-1 text-[10px] font-bold text-amber-200">${slot.qty}</span>`;
+          drawItemIconToCanvas(btn.querySelector('canvas'), item.icon);
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (addItemToSlots(state.pocket, slot.id, 1)) {
+              slot.qty--;
+              if (slot.qty <= 0) info.slots[idx] = null;
+              Sound.loot();
+              renderSpatialContainerDom();
+              renderBottomPocketBar();
+            } else {
+              showLootToast(slot.id, '随身栏已满！');
             }
-          }
-          if (pending.fishSpec.id === 'event_sealed_chart_tube' && !STATE.cluesFound.survivor_oral) {
-            STATE.cluesFound.survivor_oral = true;
-            STATE.clueTexts.push({
-              sourceType: 'survivor_oral',
-              sourceLabel: '幸存者口述',
-              title: '蜡封海图筒里的测绘手记',
-              text: '“顺着日出向东突破铁礁号封锁线，4520m 雾墙后即是露出海面的山巅。”'
-            });
-            showToast('🗺️ 解锁主线【幸存者口述】陆地线索！', 'good');
-          }
-          SFX.playTradeSuccess();
-          updateTopHUD();
-          showToast(`🐟 已按【${opt.label}】处理渔获！`, 'good');
-        }
-      }
-      else if (act === 'battle-speed') {
-        const spd = parseFloat(btn.getAttribute('data-speed'));
-        if (STATE.battleCtrl) {
-          STATE.battleCtrl.setTimeScale(spd);
-          renderBottomDock();
-        }
-      }
-      else if (act === 'aim-part') {
-        const pt = btn.getAttribute('data-part');
-        if (STATE.battleCtrl) {
-          STATE.battleCtrl.aimAtEnemyPart(pt);
-          renderBottomDock();
-        }
-      }
-      else if (act === 'battle-board') {
-        finishBattleVictory('BOARDED');
-      }
-      else if (act === 'battle-retreat') {
-        if (STATE.resources.fuel >= 2) {
-          STATE.resources.fuel -= 2;
-          STATE.pursuitHeat = clamp(STATE.pursuitHeat + 10, 0, 100);
-          STATE.battleCtrl = null;
-          STATE.mode = 'SHIP';
-          updateTopHUD();
-          renderBottomDock();
-          showToast('💨 消耗 2 份燃油拉烟强行脱战！追兵热度 +10%。', 'warn');
-        } else {
-          showToast('燃油不足 2 份，无法强行加速脱战！', 'danger');
-        }
-      }
-      else if (act === 'boarding-choice') {
-        const idx = parseInt(btn.getAttribute('data-idx'), 10);
-        const ctx = STATE.boardingCtx;
-        if (!ctx) return;
-        const node = ctx.enc.dialogueTree.nodes[ctx.nodeId];
-        const ch = node && node.choices ? node.choices[idx] : null;
-        if (!ch) return;
-
-        if (ch.give) {
-          Object.keys(ch.give).forEach((rk) => { STATE.resources[rk] = Math.max(0, (STATE.resources[rk] || 0) - ch.give[rk]); });
-        }
-        if (ch.receive) {
-          Object.keys(ch.receive).forEach((rk) => { STATE.resources[rk] = (STATE.resources[rk] || 0) + ch.receive[rk]; });
-        }
-        if (ch.bypassBoycott) ctx.bypassBoycott = true;
-        if (ch.discountMult) ctx.discountMult = ch.discountMult;
-        if (ch.unlockClueSource && !STATE.cluesFound[ch.unlockClueSource]) {
-          STATE.cluesFound[ch.unlockClueSource] = true;
-          STATE.clueTexts.push({
-            sourceType: ch.unlockClueSource,
-            sourceLabel: '登船情报',
-            title: `${ctx.enc.name}航路秘闻`,
-            text: '东面 3800m 外的终年白雾墙深处，海鸟群栖息在海拔线之上的干燥山脊。'
           });
-          showToast('🗺️ 获得新陆地航向线索！', 'good');
         }
-        if (ch.triggerRecruitCrewId) {
-          const cObj = GD.CREW_POOL.find((c) => c.id === ch.triggerRecruitCrewId);
-          if (cObj && !STATE.roster.some((r) => r.id === cObj.id)) {
-            STATE.roster.push(JSON.parse(JSON.stringify(cObj)));
-            rebuildPlayerVessel();
-            SFX.playTradeSuccess();
-            showToast(`🎉 【${cObj.name}】携带专长加入了方舟号！`, 'good');
-          }
-        }
-        updateTopHUD();
-        if (ch.endBoarding) {
-          if (ctx.poiRef) ctx.poiRef.resolved = true;
-          STATE.boardingCtx = null;
-          closeModal();
-          renderBottomDock();
-          saveProgress();
-          return;
-        }
-        if (ch.nextNode) ctx.nodeId = ch.nextNode;
-        if (ch.triggerTrade) {
-          openInvertedTradePanel();
-        } else {
-          renderBoardingModal();
-        }
-      }
-      else if (act === 'trade-buy') {
-        const idx = parseInt(btn.getAttribute('data-idx'), 10);
-        const cost = parseInt(btn.getAttribute('data-cost'), 10);
-        const ctx = STATE.boardingCtx;
-        if (!ctx || !ctx.stocks[idx]) return;
-        const st = ctx.stocks[idx];
-        if (st.stock > 0 && STATE.resources.scrap >= cost) {
-          STATE.resources.scrap -= cost;
-          STATE.resources[st.itemId] = (STATE.resources[st.itemId] || 0) + 1;
-          st.stock -= 1;
-          SFX.playTradeSuccess();
-          updateTopHUD();
-          openInvertedTradePanel();
-        }
-      }
-      else if (act === 'trade-sell') {
-        const idx = parseInt(btn.getAttribute('data-idx'), 10);
-        const ctx = STATE.boardingCtx;
-        if (!ctx || !ctx.stocks[idx]) return;
-        const st = ctx.stocks[idx];
-        const resDef = GD.RESOURCES[st.itemId];
-        if ((STATE.resources[st.itemId] || 0) >= 1 && resDef) {
-          STATE.resources[st.itemId] -= 1;
-          STATE.resources.scrap += Math.max(2, Math.floor(resDef.baseValue * 0.42));
-          st.stock += 1;
-          SFX.playTradeSuccess();
-          updateTopHUD();
-          openInvertedTradePanel();
-        }
-      }
-      else if (act === 'boarding-back') { renderBoardingModal(); }
-      else if (act === 'shop-tab') { openShipAndUpgradeModal(btn.getAttribute('data-tab')); }
-      else if (act === 'pick-slot-build') { openSlotBuildPicker(btn.getAttribute('data-slot')); }
-      else if (act === 'confirm-slot-room') {
-        const slot = btn.getAttribute('data-slot');
-        const roomId = btn.getAttribute('data-room');
-        const sc = parseInt(btn.getAttribute('data-scrap'), 10) || 10;
-        if (STATE.resources.scrap >= sc) {
-          STATE.resources.scrap -= sc;
-          STATE.installedRooms[slot] = { roomId, level: 1 };
-          rebuildPlayerVessel();
-          SFX.playTradeSuccess();
-          updateTopHUD();
-          openShipAndUpgradeModal('rooms');
-        }
-      }
-      else if (act === 'upgrade-room') {
-        const slot = btn.getAttribute('data-slot');
-        const inst = STATE.installedRooms[slot];
-        if (inst && inst.level < 3 && STATE.resources.scrap >= 12) {
-          STATE.resources.scrap -= 12;
-          inst.level += 1;
-          rebuildPlayerVessel();
-          SFX.playTradeSuccess();
-          updateTopHUD();
-          openShipAndUpgradeModal('rooms');
-        }
-      }
-      else if (act === 'build-slag-net') {
-        if (STATE.resources.scrap >= 14) {
-          STATE.resources.scrap -= 14;
-          STATE.hasSlagNet = true;
-          SFX.playTradeSuccess();
-          updateTopHUD();
-          openShipAndUpgradeModal('rooms');
-        }
-      }
-      else if (act === 'research-relic') {
-        const idx = parseInt(btn.getAttribute('data-idx'), 10);
-        const rel = STATE.storedRelics[idx];
-        if (rel) {
-          STATE.storedRelics.splice(idx, 1);
-          const gain = (rel.researchOutput && rel.researchOutput.lore) || 4;
-          STATE.resources.lore += gain;
-          STATE.resources.scrap += 4;
-          SFX.playTradeSuccess();
-          updateTopHUD();
-          showToast(`🔬 解析【${rel.name}】完成！获得 +${gain} 旧世知识点！`, 'good');
-          openShipAndUpgradeModal('research');
-        }
-      }
-      else if (act === 'upgrade-dive-gear') {
-        const nxt = GD.UPGRADES.diveGear[STATE.diveGearLevel];
-        if (!nxt) return;
-        const cs = nxt.cost.scrap || 14;
-        const cl = nxt.cost.lore || 3;
-        if (STATE.resources.scrap >= cs && STATE.resources.lore >= cl) {
-          STATE.resources.scrap -= cs;
-          STATE.resources.lore -= cl;
-          STATE.diveGearLevel += 1;
-          SFX.playTradeSuccess();
-          updateTopHUD();
-          openShipAndUpgradeModal('gear');
-        } else {
-          showToast('废铁或知识点不足！', 'warn');
-        }
-      }
-      else if (act === 'upgrade-ship-hull') {
-        const nxt = GD.UPGRADES.shipHull[STATE.shipHullLevel];
-        if (!nxt) return;
-        const cs = nxt.cost.scrap || 20;
-        const cl = nxt.cost.lore || 4;
-        if (STATE.resources.scrap >= cs && STATE.resources.lore >= cl) {
-          STATE.resources.scrap -= cs;
-          STATE.resources.lore -= cl;
-          STATE.shipHullLevel += 1;
-          rebuildPlayerVessel();
-          SFX.playTradeSuccess();
-          updateTopHUD();
-          openShipAndUpgradeModal('gear');
-        } else {
-          showToast('废铁或知识点不足！', 'warn');
-        }
-      }
-      else if (act === 'unlock-mutation') {
-        const modId = btn.getAttribute('data-mod');
-        const m = GD.UPGRADES.bodyMods.find((x) => x.id === modId);
-        if (!m || hasMutation(modId)) return;
-        const cw = (m.cost && m.cost.water) || 2;
-        const cl = (m.cost && m.cost.lore) || 4;
-        if (STATE.resources.water >= cw && STATE.resources.lore >= cl) {
-          STATE.resources.water -= cw;
-          STATE.resources.lore -= cl;
-          STATE.unlockedMutations.push(modId);
-          STATE.mutationScore += m.mutationScore;
-          STATE.atollRejection += m.atollRejection;
-          SFX.playMutate();
-          updateTopHUD();
-          saveProgress();
-          showToast(`🧬 进化完成：【${m.name}】！${m.visualTrait}`, 'good');
-          openShipAndUpgradeModal('mutate');
-        }
-      }
-      else if (act === 'fast-sail') {
-        const dx = parseFloat(btn.getAttribute('data-dx')) || 450;
-        if (STATE.resources.fuel >= 2) {
-          STATE.resources.fuel -= 2;
-          STATE.worldX = clamp(STATE.worldX + dx, 0, 4560);
-          if (STATE.hasSlagNet) STATE.resources.scrap += 6;
-          closeModal();
-          updateTopHUD();
-          renderBottomDock();
-          saveProgress();
-          showToast(`⏩ 引擎全速东进至 ${Math.round(STATE.worldX)}m！${STATE.hasSlagNet ? '集渣网顺路拦截 +6 废铁。' : ''}`, 'good');
-        }
-      }
-      else if (act === 'reset-voyage') {
-        closeModal();
-        initNewVoyage();
-        showToast('🔄 已重置并开启全新航程！', 'info');
-      }
-      else if (act === 'enter-endless') {
-        STATE.endlessMode = true;
-        STATE.resources.soil += 3;
-        STATE.resources.water += 8;
-        STATE.resources.crops += 5;
-        closeModal();
-        updateTopHUD();
-        showToast('🌊 山巅补给站已建立！无尽涨潮航行开启，自由探索整片深海吧！', 'good');
-      }
-    });
+        grid.appendChild(btn);
+      });
+    }
 
-    // Keyboard listeners
-    window.addEventListener('keydown', (e) => {
-      STATE.keys[e.code] = true;
-      if (e.code === 'Space') {
-        if (STATE.skiffCtrl && STATE.skiffCtrl.activeFishing) {
-          e.preventDefault();
-          STATE.skiffCtrl.activeFishing.setReelInput(true);
-        } else if (STATE.mode === 'BATTLE' && STATE.battleCtrl && !isModalOpen()) {
-          e.preventDefault();
-          const next = STATE.battleCtrl.timeScale === 0 ? 1 : 0;
-          STATE.battleCtrl.setTimeScale(next);
-          renderBottomDock();
-        } else if (STATE.mode === 'DIVE' && STATE.diveCtrl && !isModalOpen()) {
-          e.preventDefault();
-          STATE.diveCtrl.fireHarpoon(0);
-          SFX.playHarpoon();
+    function updateSpatialContainerScreenPos() {
+      if (!state.activeSpatialContainer) return;
+      const popup = document.getElementById('spatialContainerPopup');
+      const vw = document.getElementById('viewportWrap').clientWidth || 960;
+      const vh = document.getElementById('viewportWrap').clientHeight || 540;
+      let anchorX = 480, anchorY = 260;
+
+      if (state.activeSpatialContainer === 'skiff_box' && state.segment === 'seg2_homeland') {
+        anchorX = (state.skiff.x - 62) - state.cameraX;
+        anchorY = SEA_MAIN_Y - 82;
+        if (!state.skiff.aboard || Math.abs(state.skiff.localX - (-62)) > 65) { closeSpatialContainer(); return; }
+      } else if (state.activeSpatialContainer === 'skiff_bucket' && state.segment === 'seg2_homeland') {
+        anchorX = state.skiff.x - state.cameraX;
+        anchorY = SEA_MAIN_Y - 82;
+        if (!state.skiff.aboard || Math.abs(state.skiff.localX - 0) > 65) { closeSpatialContainer(); return; }
+      } else if (state.activeSpatialContainer === 'ship_locker' && state.segment === 'mothership') {
+        const geo = getStarterBoatGeometry();
+        anchorX = geo.lockerCenterX;
+        anchorY = geo.lowerFloorY - 82;
+        if (Math.abs(state.player.y - geo.lowerFloorY) > 20 || Math.abs(state.player.x - geo.lockerCenterX) > 72) {
+          closeSpatialContainer(); return;
         }
-      } else if (e.code === 'KeyE' && STATE.mode === 'DIVE' && !isModalOpen()) {
-        tryCutNearestSalvage();
-      } else if (e.code === 'KeyF' && STATE.mode === 'DIVE' && STATE.diveCtrl && !isModalOpen()) {
-        STATE.diveCtrl.input.lampOn = !STATE.diveCtrl.input.lampOn;
-      }
-    });
-
-    window.addEventListener('keyup', (e) => {
-      STATE.keys[e.code] = false;
-      if (e.code === 'Space' && STATE.skiffCtrl && STATE.skiffCtrl.activeFishing) {
-        STATE.skiffCtrl.activeFishing.setReelInput(false);
-      }
-    });
-  }
-
-  // ==================== INTERACTIVE CANVAS CLICK HIT-TESTING ====================
-  let lastRenderedDoors = []; // [{ key, vessel, x, y, w, h }]
-  let lastRenderedEnemyCells = []; // [{ partTag, x, y, w, h }]
-  let lastRenderedPlayerCells = []; // [{ row, col, x, y, w, h }]
-
-  function setupCanvasPointer(canvas) {
-    canvas.addEventListener('pointerdown', (e) => {
-      SFX.unlock();
-      const rect = canvas.getBoundingClientRect();
-      const px = e.clientX - rect.left;
-      const py = e.clientY - rect.top;
-      STATE.mouse.x = px;
-      STATE.mouse.y = py;
-      STATE.mouse.down = true;
-
-      // 1. Check Bulkhead Door toggle clicks on Player Ship (SHIP or BATTLE mode!)
-      for (let i = 0; i < lastRenderedDoors.length; i++) {
-        const d = lastRenderedDoors[i];
-        if (px >= d.x - 8 && px <= d.x + d.w + 8 && py >= d.y - 8 && py <= d.y + d.h + 8) {
-          const isOpen = d.vessel.toggleDoorByKey(d.key);
-          SFX.playBulkheadDoor(!isOpen);
-          showToast(isOpen ? '🚪 水密隔舱门已开启（恢复船员快速通行）' : '🔒 水密隔舱门已锁闭（阻断海水BFS蔓延与火势）', 'info');
-          return;
-        }
-      }
-
-      // 2. Battle mode: Click enemy ship compartment to target that part!
-      if (STATE.mode === 'BATTLE' && STATE.battleCtrl) {
-        for (let i = 0; i < lastRenderedEnemyCells.length; i++) {
-          const ec = lastRenderedEnemyCells[i];
-          if (px >= ec.x && px <= ec.x + ec.w && py >= ec.y && py <= ec.y + ec.h) {
-            STATE.battleCtrl.aimAtEnemyPart(ec.partTag);
-            renderBottomDock();
-            showToast(`🎯 火炮集火目标切换为：${ec.partTag}`, 'warn');
-            return;
-          }
-        }
-      }
-
-      // 3. Ship/Battle mode: Click player damaged/wet cell to send nearest crew for manual damage control
-      if ((STATE.mode === 'SHIP' || STATE.mode === 'BATTLE') && STATE.playerVessel) {
-        for (let i = 0; i < lastRenderedPlayerCells.length; i++) {
-          const pc = lastRenderedPlayerCells[i];
-          if (px >= pc.x && px <= pc.x + pc.w && py >= pc.y && py <= pc.y + pc.h) {
-            const crew0 = STATE.playerVessel.crew[0];
-            if (crew0) {
-              STATE.playerVessel.assignCrewToCell(crew0.id, pc.row, pc.col);
-              showToast(`👷 已指派 ${crew0.name} 前往舱室 [${pc.row + 1}-${pc.col + 1}] 值守损管。`, 'info');
-            }
-            return;
-          }
-        }
-      }
-
-      // 4. Dive mode: Click water to fire harpoon toward cursor!
-      if (STATE.mode === 'DIVE' && STATE.diveCtrl && !isModalOpen()) {
-        const cx = canvas.clientWidth * 0.5;
-        const cy = canvas.clientHeight * 0.48;
-        const ang = Math.atan2(py - cy, px - cx);
-        STATE.diveCtrl.fireHarpoon(ang);
-        SFX.playHarpoon();
+      } else {
+        closeSpatialContainer();
         return;
       }
 
-      // 5. Skiff mode: Click water/flotsam to fire Physics Grapple Hook toward cursor!
-      if (STATE.mode === 'SKIFF' && STATE.skiffCtrl && !STATE.skiffCtrl.activeFishing && !isModalOpen()) {
-        const skScreenX = canvas.clientWidth * 0.5;
-        const waterY = canvas.clientHeight * 0.45;
-        const dx = px - skScreenX;
-        const dy = Math.max(4, py - waterY);
-        const ang = Math.atan2(dy, dx);
-        const distRatio = clamp(Math.hypot(dx, dy) / (canvas.clientWidth * 0.42), 0.35, 1.0);
-        if (STATE.skiffCtrl.grappleHook.state === 'IDLE') {
-          STATE.skiffCtrl.throwHook(ang, distRatio);
-          SFX.playHookThrow();
+      const px = (anchorX / 960) * vw;
+      const py = (anchorY / 540) * vh;
+      const pw = popup.offsetWidth || 186;
+      const ph = popup.offsetHeight || 135;
+      popup.style.left = `${Math.max(8, Math.min(vw - pw - 8, px - pw / 2))}px`;
+      popup.style.top = `${Math.max(46, Math.min(vh - ph - 52, py - ph))}px`;
+    }
+
+    function renderBottomPocketBar() {
+      const bar = document.getElementById('bottomPocketBar');
+      if (state.titleOpen || state.cgPlayer.open || state.dialogue.open || state.modalOpen || state.cannonAim.active) {
+        bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+      const wrap = document.getElementById('pocketSlotsWrap');
+      wrap.innerHTML = '';
+
+      state.pocket.forEach((slot, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pixel-slot w-8 h-8 sm:w-10 sm:h-10 rounded relative flex items-center justify-center';
+        if (slot && ITEMS_DB[slot.id]) {
+          const item = ITEMS_DB[slot.id];
+          btn.title = `${item.name} x${slot.qty}`;
+          btn.innerHTML = `<canvas width="40" height="40" class="pixel-img w-6 h-6 sm:w-7 sm:h-7"></canvas>
+                           <span class="absolute bottom-0 right-0.5 text-[9px] sm:text-[10px] font-bold text-amber-200">${slot.qty}</span>`;
+          drawItemIconToCanvas(btn.querySelector('canvas'), item.icon);
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            Sound.unlock();
+            if (state.activeSpatialContainer) {
+              const info = getContainerSlotsByKey(state.activeSpatialContainer);
+              if (info && addItemToSlots(info.slots, slot.id, 1)) {
+                slot.qty--;
+                if (slot.qty <= 0) state.pocket[idx] = null;
+                Sound.loot();
+                renderSpatialContainerDom();
+                renderBottomPocketBar();
+              } else {
+                showLootToast(slot.id, '该储物箱已满！');
+              }
+            } else if (item.stamina > 0) {
+              slot.qty--;
+              if (slot.qty <= 0) state.pocket[idx] = null;
+              state.stamina = Math.min(state.maxStamina, state.stamina + item.stamina);
+              Sound.loot();
+              showLootToast(item.id, `已食用 +${item.stamina}体力`);
+              renderBottomPocketBar();
+            } else {
+              showLootToast(item.id, `随身携带 x${slot.qty}`);
+            }
+          });
+        } else {
+          btn.innerHTML = `<span class="text-[9px] text-slate-600">${idx + 1}</span>`;
+        }
+        wrap.appendChild(btn);
+      });
+    }
+
+    // ============================================================================
+    // 7. HUD, DUAL-HERO SWITCHER & TIME/WEATHER RENDERING
+    // ============================================================================
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const titleBgCv = document.getElementById('titleBgCanvas');
+    const titleBgCtx = titleBgCv.getContext('2d');
+    const hudCanvas = document.getElementById('hudPlateCanvas');
+    const hudCtx = hudCanvas.getContext('2d');
+    const twCanvas = document.getElementById('timeWeatherCanvas');
+    const twCtx = twCanvas.getContext('2d');
+    const bustCanvas = document.getElementById('bustCanvas');
+    const bustCtx = bustCanvas.getContext('2d');
+    const cgCanvas = document.getElementById('cgViewCanvas');
+    const cgCtx = cgCanvas.getContext('2d');
+
+    function paintToolbarIcons() {
+      if (IMAGES.uiToolbar) {
+        document.querySelectorAll('canvas[data-tb-icon]').forEach((cv) => {
+          const idx = parseInt(cv.dataset.tbIcon, 10);
+          const c = cv.getContext('2d');
+          c.clearRect(0, 0, 48, 48);
+          c.imageSmoothingEnabled = false;
+          c.drawImage(IMAGES.uiToolbar, idx * 48, 0, 48, 48, 0, 0, 48, 48);
+        });
+      }
+      if (IMAGES.uiPlaque) {
+        const dataUrl = canvasToDataUrl(IMAGES.uiPlaque);
+        document.getElementById('dialogueStrip').style.backgroundImage = `url(${dataUrl})`;
+        document.getElementById('modalPlaqueCard').style.backgroundImage = `url(${dataUrl})`;
+        document.getElementById('btnStartNewGame').style.backgroundImage = `url(${dataUrl})`;
+      }
+      // Paint dual-hero switcher mini portraits (Xiaoxi & Sanqi)
+      if (IMAGES.busts) {
+        const ax = document.getElementById('avaXiaoxiCv').getContext('2d');
+        ax.clearRect(0, 0, 32, 32);
+        ax.drawImage(IMAGES.busts, 0 * 160 + 28, 8, 104, 104, 0, 0, 32, 32);
+        const as = document.getElementById('avaSanqiCv').getContext('2d');
+        as.clearRect(0, 0, 32, 32);
+        as.drawImage(IMAGES.busts, 2 * 160 + 28, 8, 104, 104, 0, 0, 32, 32);
+      }
+    }
+
+    function canvasToDataUrl(imgObj) {
+      const t = document.createElement('canvas');
+      t.width = imgObj.width; t.height = imgObj.height;
+      t.getContext('2d').drawImage(imgObj, 0, 0);
+      return t.toDataURL('image/png');
+    }
+
+    function drawItemIconToCanvas(cv, iconIdx) {
+      if (!cv) return;
+      const c = cv.getContext('2d');
+      c.clearRect(0, 0, 40, 40);
+      c.imageSmoothingEnabled = false;
+      if (IMAGES.uiItems) c.drawImage(IMAGES.uiItems, iconIdx * 40, 0, 40, 40, 0, 0, 40, 40);
+    }
+
+    let toastTimer = null;
+    function showLootToast(itemId, deltaText) {
+      const hasItem = Boolean(ITEMS_DB[itemId]);
+      const item = ITEMS_DB[itemId] || ITEMS_DB.wrench || ITEMS_DB.water;
+      if (!IMAGES.uiItems) return;
+      const el = document.getElementById('lootToast');
+      drawItemIconToCanvas(document.getElementById('lootToastIcon'), item.icon);
+      document.getElementById('lootToastText').textContent = hasItem ? `${item.name} ${deltaText}` : deltaText;
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2300);
+    }
+
+    function formatClockString() {
+      const mins = Math.floor(state.clockMinutes) % 1440;
+      const hh = String(Math.floor(mins / 60)).padStart(2, '0');
+      const mm = String(mins % 60).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+
+    // Point 4: Swap Active RPG Control between Xiaoxi & Sanqi on the Starter Boat!
+    function switchStarterBoatHero(targetHeroId) {
+      if (state.segment !== 'mothership') return;
+      if (state.heroId === targetHeroId) return;
+      closeSpatialContainer();
+
+      const p = state.player;
+      const pt = state.partner;
+      const geo = getStarterBoatGeometry();
+
+      // Swap positions & states cleanly between player and AI partner!
+      const oldPx = p.x, oldPy = p.y, oldFace = p.face, oldMode = p.mode;
+      p.x = pt.x;
+      p.y = pt.y;
+      p.face = pt.face;
+      p.mode = pt.mode === 'climb' ? 'climb' : 'ground';
+
+      pt.x = oldPx;
+      pt.y = oldPy;
+      pt.face = oldFace;
+      pt.mode = oldMode === 'climb' ? 'climb' : 'ground';
+      pt.deck = Math.abs(pt.y - geo.upperDeckY) < 28 ? 0 : 1;
+      pt.targetDeck = pt.deck;
+      pt.targetX = pt.x;
+      pt.task = pt.deck === 0 ? '🧭 协助瞭望' : '💧 照看蒸馏炉';
+      pt.wait = 1.2;
+
+      state.heroId = targetHeroId;
+      Sound.talk();
+      syncDualHeroSwitcherDom();
+      showLootToast('hero_switch', `已切换操控：${targetHeroId === 'xiaoxi' ? '小汐' : '三七'}`);
+    }
+
+    function syncDualHeroSwitcherDom() {
+      const sw = document.getElementById('dualHeroSwitcher');
+      if (state.titleOpen || state.segment !== 'mothership') {
+        sw.classList.add('hidden');
+        return;
+      }
+      sw.classList.remove('hidden');
+      const isXiaoxi = state.heroId === 'xiaoxi';
+      document.getElementById('btnSwitchXiaoxi').classList.toggle('active', isXiaoxi);
+      document.getElementById('btnSwitchSanqi').classList.toggle('active', !isXiaoxi);
+      document.getElementById('lblStateXiaoxi').textContent = isXiaoxi ? '操控中' : '自动值班';
+      document.getElementById('lblStateXiaoxi').className = `text-[9px] mt-0.5 ${isXiaoxi ? 'text-emerald-300' : 'text-slate-400'}`;
+      document.getElementById('lblStateSanqi').textContent = !isXiaoxi ? '操控中' : '自动值班';
+      document.getElementById('lblStateSanqi').className = `text-[9px] mt-0.5 ${!isXiaoxi ? 'text-emerald-300' : 'text-slate-400'}`;
+    }
+
+    function renderTopLeftPixelHud() {
+      const hudWrap = document.getElementById('minimalHud');
+      const tbWrap = document.getElementById('topRightToolbar');
+      if (state.titleOpen) {
+        hudWrap.classList.add('hidden');
+        tbWrap.classList.add('hidden');
+        return;
+      }
+      hudWrap.classList.remove('hidden');
+      tbWrap.classList.remove('hidden');
+      syncDualHeroSwitcherDom();
+
+      hudCtx.clearRect(0, 0, 256, 78);
+      hudCtx.imageSmoothingEnabled = false;
+      if (IMAGES.uiHudPlate) {
+        hudCtx.drawImage(IMAGES.uiHudPlate, 0, 0, 320, 98, 0, 0, 256, 78);
+      }
+
+      // Active Controlled Character Portrait inside Porthole (even on Starter Boat RPG Mode!)
+      hudCtx.save();
+      hudCtx.beginPath();
+      hudCtx.arc(38, 39, 22, 0, Math.PI * 2);
+      hudCtx.clip();
+      hudCtx.fillStyle = '#121a24';
+      hudCtx.fillRect(14, 15, 48, 48);
+      if (state.heroId === 'sanqi' && !state.sanqiWearingJacket && IMAGES.bustSanqiTanktop) {
+        hudCtx.imageSmoothingEnabled = true;
+        hudCtx.drawImage(IMAGES.bustSanqiTanktop, 20, 4, 120, 120, 15, 16, 46, 46);
+        hudCtx.imageSmoothingEnabled = false;
+      } else if (IMAGES.busts) {
+        const bustIdx = state.heroId === 'sanqi' ? 2 : 0;
+        hudCtx.imageSmoothingEnabled = true;
+        hudCtx.drawImage(IMAGES.busts, bustIdx * 160 + 24, 4, 112, 112, 15, 16, 46, 46);
+        hudCtx.imageSmoothingEnabled = false;
+      }
+      hudCtx.restore();
+
+      const hpRatio = Math.max(0, Math.min(1, state.hp / state.maxHp));
+      const stRatio = Math.max(0, Math.min(1, state.stamina / state.maxStamina));
+      hudCtx.fillStyle = '#ef4444';
+      hudCtx.fillRect(82, 26, Math.round(158 * hpRatio), 7);
+      hudCtx.fillStyle = '#fca5a5';
+      hudCtx.fillRect(82, 26, Math.round(158 * hpRatio), 2);
+
+      if (state.segment === 'seg1_dive') {
+        // Show O2 Bar in cyan during Dave-the-Diver Underwater Level!
+        const oxW = Math.round(117 * (state.oxygen / 100));
+        hudCtx.fillStyle = state.oxygen < 28 ? '#f97316' : '#38bdf8';
+        hudCtx.fillRect(82, 49, oxW, 6);
+        const depthM = ((state.player.y - 92) * 0.082).toFixed(1);
+        hudCtx.fillStyle = '#f8fafc';
+        hudCtx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+        hudCtx.fillText(`37号(潜游)  HP ${state.hp}`, 84, 21);
+        hudCtx.fillStyle = '#7dd3fc';
+        hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
+        hudCtx.fillText(`O₂ ${Math.round(state.oxygen)}% · 水深 ${depthM}m`, 84, 71);
+      } else {
+        hudCtx.fillStyle = stRatio < 0.25 ? '#f97316' : '#eab308';
+        hudCtx.fillRect(82, 49, Math.round(117 * stRatio), 6);
+
+        const heroLabel = state.heroId === 'sanqi' ? (state.sanqiWearingJacket ? '三七' : '37号(灰背心)') : '小汐';
+        const sb = state.starterBoat;
+        hudCtx.fillStyle = '#f8fafc';
+        hudCtx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+        if (state.segment === 'mothership') {
+          hudCtx.fillText(`${heroLabel} · 双人船(${sb.hullCols}舱瓦)`, 84, 21);
+          hudCtx.fillStyle = '#bae6fd';
+          hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
+          hudCtx.fillText(sb.targetMapX !== null ? `航行→${sb.targetLabel}` : `体力 ${Math.round(state.stamina)} · 🪙${state.credits}`, 84, 71);
+        } else {
+          const waterCnt = countItemInSlots(state.pocket, 'water');
+          hudCtx.fillText(`${heroLabel}  HP ${state.hp}`, 84, 21);
+          hudCtx.fillStyle = '#fde68a';
+          hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
+          hudCtx.fillText(`体力 ${Math.round(state.stamina)}/${state.maxStamina}  💧${waterCnt} 🪙${state.credits}`, 84, 71);
         }
       }
-    });
 
-    window.addEventListener('pointerup', () => { STATE.mouse.down = false; });
-  }
+      // Time & Weather Sub-Plaque
+      twCtx.clearRect(0, 0, 146, 40);
+      twCtx.fillStyle = '#181f27';
+      twCtx.fillRect(2, 2, 142, 36);
+      twCtx.fillStyle = '#2c3744';
+      twCtx.fillRect(4, 3, 138, 2);
+      twCtx.fillStyle = '#0c1015';
+      twCtx.fillRect(4, 35, 138, 2);
+      twCtx.fillStyle = '#d9a441';
+      [[5, 5], [138, 5], [5, 32], [138, 32]].forEach(([rx, ry]) => twCtx.fillRect(rx, ry, 3, 3));
 
-  // ==================== SIMULATION UPDATE STEP ====================
-  let slagAccum = 0;
-  let reelTickAccum = 0;
+      const w = WEATHERS[state.weatherIdx];
+      twCtx.fillStyle = '#fef3c7';
+      twCtx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+      twCtx.fillText(`第 ${state.dayCount} 天 · ${formatClockString()}`, 14, 17);
+      twCtx.fillStyle = '#93c5fd';
+      twCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
+      twCtx.fillText(`${w.icon} ${w.name}`, 14, 31);
+    }
 
-  function stepSimulation(dt) {
-    STATE.animTime += dt;
-    if (isModalOpen()) return;
+    // ============================================================================
+    // 8. TITLE SCREEN, ANIMATED PIXEL CG OVERLAY & DIALOGUE ENGINE
+    // ============================================================================
+    function openTitleScreen() {
+      closeDialogue();
+      closeModal();
+      closeSpatialContainer();
+      state.nearPrompt = null;
+      state.cgPlayer.open = false;
+      document.getElementById('cgOverlay').classList.add('hidden');
+      state.titleOpen = true;
+      document.getElementById('titleScreenOverlay').classList.remove('hidden');
+      document.querySelectorAll('.jump-seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.jump === 'title'));
+      renderBottomPocketBar();
+      renderTopLeftPixelHud();
+    }
 
-    if (STATE.mode === 'SHIP') {
-      let dir = STATE.sailInput;
-      if (STATE.keys.KeyA || STATE.keys.ArrowLeft) dir = -1;
-      if (STATE.keys.KeyD || STATE.keys.ArrowRight) dir = 1;
+    function startPrologueSequence() {
+      state.titleOpen = false;
+      document.getElementById('titleScreenOverlay').classList.add('hidden');
+      closeModal(); closeDialogue(); closeSpatialContainer();
+      state.cgPlayer.open = true;
+      state.cgPlayer.slideIdx = 0;
+      state.cgPlayer.singleMode = false;
+      state.cgPlayer.phase = 'black_text';
+      document.getElementById('cgOverlay').classList.remove('hidden');
+      document.querySelectorAll('.jump-seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.jump === 'prologue'));
+      syncCgOverlayDom();
+      renderBottomPocketBar();
+    }
 
-      if (dir !== 0) {
-        const netDrag = STATE.hasSlagNet ? 0.88 : 1.0;
-        const prop = STATE.playerVessel ? Math.max(0.35, STATE.playerVessel.getPropulsionRatio()) : 1.0;
-        const speedMps = 48 * netDrag * prop;
-        STATE.worldX = clamp(STATE.worldX + dir * speedMps * dt, 0, 4560);
+    function openSingleCgView(cgIdx, onDoneCallback = null) {
+      state.titleOpen = false;
+      document.getElementById('titleScreenOverlay').classList.add('hidden');
+      state.cgPlayer.open = true;
+      state.cgPlayer.slideIdx = cgIdx;
+      state.cgPlayer.singleMode = true;
+      state.cgPlayer.onDone = onDoneCallback;
+      const cg = STORY_CGS[cgIdx];
+      cg.unlocked = true;
+      state.cgPlayer.phase = (!onDoneCallback || !cg.blackText) ? 'cg_image' : 'black_text';
+      document.getElementById('cgOverlay').classList.remove('hidden');
+      syncCgOverlayDom();
+      renderBottomPocketBar();
+    }
 
-        if (STATE.hasSlagNet) {
-          slagAccum += dt;
-          if (slagAccum >= 3.5) {
-            slagAccum = 0;
-            STATE.resources.scrap += 2;
-            showToast('🕸️ 集渣网自动拦截漂流废料：废铁 +2', 'info');
+    function syncCgOverlayDom() {
+      const cg = STORY_CGS[state.cgPlayer.slideIdx];
+      if (!cg) return;
+      cg.unlocked = true;
+
+      const blackLayer = document.getElementById('cgBlackTextLayer');
+      const captionBar = document.getElementById('cgCaptionBar');
+
+      if (state.cgPlayer.phase === 'black_text' && cg.blackText) {
+        blackLayer.classList.remove('hidden');
+        captionBar.classList.add('hidden');
+        document.getElementById('cgBlackNarration').textContent = cg.blackText;
+      } else {
+        blackLayer.classList.add('hidden');
+        captionBar.classList.remove('hidden');
+        document.getElementById('cgSlideTitle').textContent = cg.title;
+        document.getElementById('cgSlideDesc').textContent = cg.desc;
+        const isFinalPrologue = !state.cgPlayer.singleMode && state.cgPlayer.slideIdx === 2;
+        document.getElementById('nextCgBtn').textContent = state.cgPlayer.singleMode
+          ? (state.cgPlayer.onDone ? '继续剧情 ▶' : '返回相册')
+          : (isFinalPrologue ? '进入第一幕 · 逃离实验室 ▶' : '下一幕 ▶');
+      }
+    }
+
+    function advanceCgOverlay() {
+      if (!state.cgPlayer.open) return;
+      Sound.talk();
+      const cg = STORY_CGS[state.cgPlayer.slideIdx];
+      if (state.cgPlayer.phase === 'black_text' && cg && cg.blackText) {
+        state.cgPlayer.phase = 'cg_image';
+        if (state.cgPlayer.slideIdx === 2) Sound.alarm();
+        syncCgOverlayDom();
+        return;
+      }
+      if (state.cgPlayer.singleMode) {
+        state.cgPlayer.open = false;
+        document.getElementById('cgOverlay').classList.add('hidden');
+        const cb = state.cgPlayer.onDone;
+        state.cgPlayer.onDone = null;
+        if (typeof cb === 'function') cb();
+        else openModal('album');
+        renderBottomPocketBar();
+        return;
+      }
+      if (state.cgPlayer.slideIdx < 2) {
+        state.cgPlayer.slideIdx++;
+        state.cgPlayer.phase = 'black_text';
+        syncCgOverlayDom();
+      } else {
+        state.cgPlayer.open = false;
+        document.getElementById('cgOverlay').classList.add('hidden');
+        jumpToChapter('seg1_lab');
+      }
+    }
+
+    function startDialogue(lines, choices = null) {
+      closeSpatialContainer();
+      state.dialogue.open = true;
+      state.dialogue.lines = lines;
+      state.dialogue.idx = 0;
+      state.dialogue.choices = choices;
+      state.keys.left = state.keys.right = state.keys.up = state.keys.down = false;
+      Sound.talk();
+      syncDialogueDom();
+      renderBottomPocketBar();
+    }
+
+    function syncDialogueDom() {
+      const layer = document.getElementById('dialogueLayer');
+      const bustWrap = document.getElementById('bustContainer');
+      const speakerEl = document.getElementById('dlgSpeaker');
+      const textEl = document.getElementById('dlgText');
+      const choiceWrap = document.getElementById('choiceBoxWrap');
+      const nextHint = document.getElementById('dlgNextHint');
+
+      if (!state.dialogue.open) { layer.classList.add('hidden'); renderBottomPocketBar(); return; }
+      layer.classList.remove('hidden');
+      const line = state.dialogue.lines[state.dialogue.idx];
+      if (!line) { closeDialogue(); return; }
+
+      if (typeof line.bust === 'number' && line.bust >= 0 && IMAGES.busts) {
+        bustWrap.classList.remove('hidden');
+        bustCtx.clearRect(0, 0, 160, 160);
+        bustCtx.imageSmoothingEnabled = true;
+        if ((line.bust === 2 || line.bust === 3) && !state.sanqiWearingJacket && IMAGES.bustSanqiTanktop) {
+          bustCtx.drawImage(IMAGES.bustSanqiTanktop, 0, 0, 160, 160, 0, 0, 160, 160);
+        } else {
+          bustCtx.drawImage(IMAGES.busts, line.bust * 160, 0, 160, 160, 0, 0, 160, 160);
+        }
+      } else {
+        bustWrap.classList.add('hidden');
+      }
+
+      speakerEl.textContent = line.speaker ? `${line.speaker}：` : '';
+      textEl.textContent = line.text || '';
+
+      const isLast = state.dialogue.idx === state.dialogue.lines.length - 1;
+      if (isLast && state.dialogue.choices && state.dialogue.choices.length > 0) {
+        choiceWrap.innerHTML = '';
+        choiceWrap.classList.remove('hidden');
+        nextHint.textContent = '选择 ▴';
+        state.dialogue.choices.forEach((ch, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pixel-pill px-3.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5';
+          btn.textContent = `▸ ${idx + 1}. ${ch.label}`;
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            Sound.talk();
+            closeDialogue();
+            if (typeof ch.onPick === 'function') ch.onPick();
+          });
+          choiceWrap.appendChild(btn);
+        });
+      } else {
+        choiceWrap.classList.add('hidden');
+        choiceWrap.innerHTML = '';
+        nextHint.textContent = isLast ? '[E] 结束' : '[E] 继续';
+      }
+    }
+
+    function advanceDialogue() {
+      if (!state.dialogue.open) return;
+      const isLast = state.dialogue.idx === state.dialogue.lines.length - 1;
+      if (isLast) {
+        if (state.dialogue.choices && state.dialogue.choices.length > 0) {
+          const ch0 = state.dialogue.choices[0];
+          closeDialogue();
+          if (ch0 && typeof ch0.onPick === 'function') ch0.onPick();
+          return;
+        }
+        const afterFn = state.dialogue.lines[state.dialogue.idx]?.onFinish;
+        closeDialogue();
+        if (typeof afterFn === 'function') afterFn();
+      } else {
+        state.dialogue.idx++;
+        Sound.talk();
+        syncDialogueDom();
+      }
+    }
+
+    function closeDialogue() {
+      state.dialogue.open = false;
+      document.getElementById('dialogueLayer').classList.add('hidden');
+      renderBottomPocketBar();
+    }
+
+    // ============================================================================
+    // 9. UNIFIED MODAL (Character / Storage / Fog Sea Chart / Journal / Animated 320x180 Pixel CG Album / Settings)
+    // ============================================================================
+    function openModal(viewName = 'character') {
+      closeSpatialContainer();
+      state.modalOpen = true;
+      state.modalView = viewName;
+      state.keys.left = state.keys.right = state.keys.up = state.keys.down = false;
+      document.getElementById('dossierModal').classList.remove('hidden');
+      renderModalContent();
+      renderBottomPocketBar();
+    }
+
+    function closeModal() {
+      state.modalOpen = false;
+      document.getElementById('dossierModal').classList.add('hidden');
+      renderBottomPocketBar();
+    }
+
+    function renderModalContent(statusNote = '') {
+      document.querySelectorAll('.modal-nav-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.modalView === state.modalView);
+      });
+      const wrap = document.getElementById('modalContentArea');
+      wrap.innerHTML = '';
+
+      if (state.modalView === 'character') {
+        const d = CHARACTER_DOSSIERS[state.dossierCharId] || CHARACTER_DOSSIERS.xiaoxi;
+        wrap.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+            <div class="sm:col-span-5 pixel-slot rounded p-3 flex flex-col items-center">
+              <div class="flex gap-1.5 mb-2">
+                <button type="button" data-char-pick="xiaoxi" class="char-pick-btn pixel-pill ${d.id==='xiaoxi'?'active':''} px-2.5 py-1 rounded text-xs">小汐</button>
+                <button type="button" data-char-pick="sanqi" class="char-pick-btn pixel-pill ${d.id==='sanqi'?'active':''} px-2.5 py-1 rounded text-xs">37号/三七</button>
+                <button type="button" data-char-pick="luber" class="char-pick-btn pixel-pill ${d.id==='luber'?'active':''} px-2.5 py-1 rounded text-xs">环礁鲁伯</button>
+              </div>
+              <div class="relative h-[205px] w-full flex items-end justify-center">
+                <canvas id="modalFullPortraitCv" width="200" height="320" class="smooth-img h-[198px] w-auto"></canvas>
+                <canvas id="modalMiniSpriteCv" width="64" height="96" class="pixel-img h-[56px] w-auto absolute bottom-0 right-2"></canvas>
+              </div>
+            </div>
+            <div class="sm:col-span-7 flex flex-col gap-2.5">
+              <div>
+                <div class="flex items-baseline justify-between">
+                  <h3 class="text-base font-bold text-amber-200">${d.name}</h3>
+                  <span class="text-xs text-sky-300">${d.subtitle}</span>
+                </div>
+                <p class="text-xs text-slate-300 leading-relaxed mt-1">${d.bio}</p>
+              </div>
+              <div class="grid grid-cols-2 gap-2 pixel-slot rounded p-2.5 text-xs">
+                <div>体魄强度：<b class="text-emerald-300">${d.stats.hp}</b></div>
+                <div>水下闭气：<b class="text-sky-300">${d.stats.lung}</b></div>
+                <div>打捞/机修：<b class="text-amber-300">${d.stats.salvage}</b></div>
+                <div>鱼鳃改造度：<b class="text-cyan-300">${d.stats.mutation}%</b></div>
+              </div>
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                ${d.equips.map((eq) => `<span class="pixel-slot px-2.5 py-1 rounded text-xs text-amber-100">⚙️ ${eq}</span>`).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+        const fc = document.getElementById('modalFullPortraitCv').getContext('2d');
+        if (IMAGES.fullPortraits) fc.drawImage(IMAGES.fullPortraits, d.fullIndex * 200, 0, 200, 320, 0, 0, 200, 320);
+        const mc = document.getElementById('modalMiniSpriteCv').getContext('2d');
+        mc.imageSmoothingEnabled = false;
+        if (d.id === 'xiaoxi' && IMAGES.xiaoxi) mc.drawImage(IMAGES.xiaoxi, 8 * 64, 0, 64, 96, 0, 0, 64, 96);
+        else if (d.id === 'sanqi') {
+          const sImg = state.sanqiWearingJacket ? IMAGES.sanqi : IMAGES.sanqiTanktop;
+          if (sImg) mc.drawImage(sImg, 8 * 64, 0, 64, 96, 0, 0, 64, 96);
+        } else if (IMAGES.npcs) mc.drawImage(IMAGES.npcs, 0, 0, 80, 96, -8, 0, 80, 96);
+
+        wrap.querySelectorAll('.char-pick-btn').forEach((b) => {
+          b.addEventListener('click', () => { state.dossierCharId = b.dataset.charPick; Sound.talk(); renderModalContent(); });
+        });
+        return;
+      }
+
+      if (state.modalView === 'bag' || state.modalView === 'shop') {
+        const isShop = state.modalView === 'shop';
+        if (isShop) {
+          wrap.innerHTML = `
+            <div class="flex items-center justify-between text-xs mb-2">
+              <span class="text-amber-200 font-semibold">🏪 锈锚环礁纯0°废钢杂货铺（出售随身与小船箱桶渔获物资，或购入黑泥土菜种）</span>
+              <span class="text-emerald-300 font-bold">水币：🪙 ${state.credits} ${statusNote ? '· ' + statusNote : ''}</span>
+            </div>
+            <div id="shopGridWrap" class="grid grid-cols-3 sm:grid-cols-4 gap-2"></div>
+            <div class="flex items-center justify-between pt-2.5 text-xs text-amber-200/90">
+              <span>提示：点击海鱼/废钢/滤芯/海图筒为【卖出】，点击黑泥土/菜种/淡水/热汤为【购入随身栏】。</span>
+              <button id="shopDoneBtn" type="button" class="pixel-pill active px-3 py-1 rounded">完成交易</button>
+            </div>
+          `;
+          const sg = wrap.querySelector('#shopGridWrap');
+          Object.values(ITEMS_DB).forEach((item) => {
+            const cnt = countItemInSlots(state.pocket, item.id) + countItemInSlots(state.skiffCargoSlots, item.id) + countItemInSlots(state.skiffFishSlots, item.id);
+            const isSellable = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'].includes(item.id);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'pixel-slot rounded p-2 text-left flex items-center gap-2';
+            btn.innerHTML = `
+              <canvas width="40" height="40" class="pixel-img w-8 h-8 shrink-0"></canvas>
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-semibold text-amber-100 truncate">${item.name}</div>
+                <div class="text-[10px] ${isSellable ? 'text-emerald-300' : 'text-sky-300'}">${isSellable ? `售+🪙${item.price}` : `买-🪙${item.price}`} · 持:${cnt}</div>
+              </div>
+            `;
+            drawItemIconToCanvas(btn.querySelector('canvas'), item.icon);
+            btn.addEventListener('click', () => {
+              if (isSellable) {
+                const sold = consumeItemFromSlots(state.pocket, item.id, 1)
+                  || consumeItemFromSlots(state.skiffCargoSlots, item.id, 1)
+                  || consumeItemFromSlots(state.skiffFishSlots, item.id, 1);
+                if (sold) {
+                  state.credits += item.price;
+                  state.flags.atollTradedOnce = true;
+                  Sound.loot();
+                  renderBottomPocketBar();
+                  renderModalContent(`卖出 ${item.name} +🪙${item.price}`);
+                } else {
+                  renderModalContent(`没有可出售的 ${item.name}`);
+                }
+              } else if (state.credits >= item.price) {
+                if (addItemToSlots(state.pocket, item.id, 1)) {
+                  state.credits -= item.price;
+                  state.flags.atollTradedOnce = true;
+                  Sound.loot();
+                  renderBottomPocketBar();
+                  renderModalContent(`购入 ${item.name}`);
+                } else {
+                  renderModalContent('随身栏已满！');
+                }
+              } else {
+                renderModalContent('水币不足！');
+              }
+            });
+            sg.appendChild(btn);
+          });
+          wrap.querySelector('#shopDoneBtn').addEventListener('click', () => {
+            closeModal();
+            if (state.flags.atollTradedOnce && !state.flags.atollSleptInBed) {
+              startDialogue([
+                { speaker: '杂货铺阿琳', bust: 6, text: '账结清啦！去右边二层你的集装箱房间躺床上盖被子睡一觉恢复体力吧。' }
+              ]);
+            }
+          });
+          return;
+        }
+
+        wrap.innerHTML = `
+          <div class="flex items-center justify-between text-xs mb-2">
+            <span class="text-amber-200 font-semibold">🎒 三分离储物总览（在船上走近货箱/鱼桶/铁柜按 [E] 即可原位弹出《饥荒》式储物格！）</span>
+            <span class="text-sky-300">${statusNote || `水币 🪙${state.credits}`}</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div class="pixel-slot rounded p-2.5">
+              <div class="font-bold text-amber-200 mb-1.5">① 角色随身栏（底部常驻8格）</div>
+              <div id="ovPocket" class="grid grid-cols-4 gap-1.5"></div>
+            </div>
+            <div class="pixel-slot rounded p-2.5">
+              <div class="font-bold text-sky-300 mb-1.5">② 小船货箱(6格) & 鱼桶(4格)</div>
+              <div id="ovSkiff" class="grid grid-cols-5 gap-1"></div>
+            </div>
+            <div class="pixel-slot rounded p-2.5">
+              <div class="font-bold text-emerald-300 mb-1.5">③ 双人主船舱内铁柜（12格）</div>
+              <div id="ovHold" class="grid grid-cols-4 gap-1.5"></div>
+            </div>
+          </div>
+          <div class="text-[11px] text-slate-300 pt-2">点击任意格子可在【随身栏】与船舱之间转移物资。</div>
+        `;
+        const renderMiniSlots = (containerEl, arr, targetArr, label) => {
+          arr.forEach((s, idx) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'pixel-slot h-10 rounded relative flex items-center justify-center';
+            if (s && ITEMS_DB[s.id]) {
+              const it = ITEMS_DB[s.id];
+              b.innerHTML = `<canvas width="40" height="40" class="pixel-img w-7 h-7"></canvas>
+                             <span class="absolute bottom-0 right-1 text-[10px] font-bold text-amber-200">${s.qty}</span>`;
+              drawItemIconToCanvas(b.querySelector('canvas'), it.icon);
+              b.addEventListener('click', () => {
+                if (addItemToSlots(targetArr, s.id, 1)) {
+                  s.qty--; if (s.qty <= 0) arr[idx] = null;
+                  Sound.loot();
+                  renderBottomPocketBar();
+                  renderModalContent(`已将 ${it.name} 移至${label}`);
+                }
+              });
+            }
+            containerEl.appendChild(b);
+          });
+        };
+        const activeOther = state.segment === 'mothership' ? state.shipHoldSlots : state.skiffCargoSlots;
+        const activeOtherName = state.segment === 'mothership' ? '主船铁柜' : '小船货箱';
+        renderMiniSlots(wrap.querySelector('#ovPocket'), state.pocket, activeOther, activeOtherName);
+        renderMiniSlots(wrap.querySelector('#ovSkiff'), [...state.skiffCargoSlots, ...state.skiffFishSlots], state.pocket, '随身栏');
+        renderMiniSlots(wrap.querySelector('#ovHold'), state.shipHoldSlots, state.pocket, '随身栏');
+        return;
+      }
+
+      if (state.modalView === 'chart') {
+        const sb = state.starterBoat;
+        const canSail = state.segment === 'mothership';
+        wrap.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
+            <span class="text-amber-200 font-semibold">🧭 像素航海海图与动态战争迷雾（点击任意海域或迷雾区即可驾船破雾航行！）</span>
+            <span id="chartCoordHint" class="text-sky-300">${statusNote || (canSail ? '点击海图任意位置设定航向' : '点击海图将直接切入双人起始船起航')}</span>
+          </div>
+          <div class="relative w-full flex justify-center">
+            <canvas id="seaChartInteractiveCv" width="680" height="312" class="pixel-img w-full max-w-[740px] h-auto rounded cursor-crosshair shadow-xl"></canvas>
+          </div>
+        `;
+        const mapCv = wrap.querySelector('#seaChartInteractiveCv');
+        drawInteractiveSeaChart(mapCv);
+
+        mapCv.addEventListener('click', (e) => {
+          const r = mapCv.getBoundingClientRect();
+          const mx = Math.round(((e.clientX - r.left) / r.width) * 680);
+          const my = Math.round(((e.clientY - r.top) / r.height) * 312);
+          if (!canSail) jumpToChapter('mothership');
+          let nearLm = null;
+          for (const lm of SEA_MAP_LANDMARKS) {
+            if (Math.hypot(lm.x - mx, lm.y - my) <= 28) { nearLm = lm; break; }
+          }
+          sb.targetMapX = nearLm ? nearLm.x : Math.max(28, Math.min(652, mx));
+          sb.targetMapY = nearLm ? nearLm.y : Math.max(24, Math.min(288, my));
+          sb.targetLabel = nearLm ? nearLm.name : `迷雾海域 (${sb.targetMapX},${sb.targetMapY})`;
+          Sound.loot();
+          drawInteractiveSeaChart(mapCv);
+          document.getElementById('chartCoordHint').textContent = `已设定航向 → ${sb.targetLabel}`;
+        });
+        return;
+      }
+
+      if (state.modalView === 'journal') {
+        wrap.innerHTML = `
+          <div class="flex flex-col gap-2.5 text-xs">
+            <div class="pixel-slot rounded p-3">
+              <div class="text-amber-300 font-bold mb-1">📌 当前行动目标</div>
+              <div class="text-sm text-slate-100 font-medium">${getActiveObjectiveText()}</div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="pixel-slot rounded p-3">
+                <div class="text-sky-300 font-bold mb-1">🤿 戴夫级深潜与双梯实验室</div>
+                <p class="text-slate-300 leading-relaxed">实验室内设左右双检修梯上下绕开漏电液池，冲出外墙防爆门在海崖纵身跃水后进入深海峡谷：躲避水面巡逻艇船底探照灯，靠近海底发光巨蚌珊瑚泉回满氧气。</p>
+              </div>
+              <div class="pixel-slot rounded p-3">
+                <div class="text-emerald-300 font-bold mb-1">⚓ 双主角切换 RPG 起始船</div>
+                <p class="text-slate-300 leading-relaxed">主船默认亲自操控小汐（A/D走动、W/S背视爬舱梯、走近船舵/铁柜/蒸馏灶/吊挂小船按 E 交互）；点击左上角双角色小头像或按 Tab 可随时切换操控三七，另一人自动值班作业。</p>
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.modalView === 'album') {
+        wrap.innerHTML = `
+          <div class="text-xs text-amber-200 font-semibold mb-2">📷 320×180 实时动态像素 CG 相册（AI构图参考 → 44色像素网格重绘 → 代码实时驱动雨丝/气泡/热汤蒸汽/火光动效）</div>
+          <div class="grid grid-cols-3 gap-2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
+            ${STORY_CGS.map((cg, i) => `
+              <button type="button" data-cg-idx="${i}" class="album-cg-btn pixel-slot rounded p-1.5 text-left flex flex-col gap-1">
+                <canvas data-live-cg="${cg.imgKey}" width="320" height="180" class="album-cv pixel-img w-full h-auto rounded"></canvas>
+                <div class="text-[11px] font-bold text-amber-100 truncate">${cg.title}</div>
+                <div class="text-[10px] ${cg.unlocked ? 'text-emerald-300' : 'text-sky-300'}">${cg.unlocked ? '✓ 实时像素动图 · 点击全屏' : '点击全屏预览动态像素CG'}</div>
+              </button>
+            `).join('')}
+          </div>
+        `;
+        wrap.querySelectorAll('.album-cg-btn').forEach((btn, idx) => {
+          const cv = btn.querySelector('.album-cv');
+          renderAnimatedPixelScene(cv.getContext('2d'), 320, 180, STORY_CGS[idx].imgKey, state.time);
+          btn.addEventListener('click', () => {
+            closeModal();
+            openSingleCgView(idx, null);
+          });
+        });
+        return;
+      }
+
+      if (state.modalView === 'settings') {
+        wrap.innerHTML = `
+          <div class="flex flex-col gap-3 text-xs">
+            <div class="pixel-slot rounded p-3 flex items-center justify-between">
+              <span>🔊 Web Audio 实时水花、气泡、脚步与舰炮合成音效</span>
+              <button id="modalMuteToggle" type="button" class="pixel-pill px-3 py-1 rounded">${Sound.muted ? '已静音' : '已开启'}</button>
+            </div>
+            <div class="pixel-slot rounded p-3">
+              <div class="text-amber-200 font-bold mb-2">⚡ 章节直达试玩（方便逐项查验本次6大深度优化）</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button type="button" data-mjump="title" class="mjump-btn pixel-pill py-2 rounded">开始界面+动态像素序幕</button>
+                <button type="button" data-mjump="seg1_lab" class="mjump-btn pixel-pill py-2 rounded">1-1A 双梯实验室+跳海弧线</button>
+                <button type="button" data-mjump="seg1_dive" class="mjump-btn pixel-pill py-2 rounded">1-1B 戴夫级巡逻艇巨蚌深潜</button>
+                <button type="button" data-mjump="seg2_skiff" class="mjump-btn pixel-pill py-2 rounded">1-2A 五层海面+原位箱格</button>
+                <button type="button" data-mjump="seg2_atoll" class="mjump-btn pixel-pill py-2 rounded">1-2B 纯0°三层环礁+盖被睡觉</button>
+                <button type="button" data-mjump="seg3_pirate" class="mjump-btn pixel-pill py-2 rounded">1-4 底舱铁笼内关押</button>
+                <button type="button" data-mjump="seg3_deck" class="mjump-btn pixel-pill py-2 rounded">1-5 瓦片拼装海战上甲板</button>
+                <button type="button" data-mjump="mothership" class="mjump-btn pixel-pill active py-2 rounded font-bold">⚓ 双主角切换RPG起始船</button>
+              </div>
+            </div>
+          </div>
+        `;
+        wrap.querySelector('#modalMuteToggle').addEventListener('click', () => {
+          Sound.muted = !Sound.muted;
+          document.getElementById('btnAudio').textContent = Sound.muted ? '🔇' : '🔊';
+          renderModalContent();
+        });
+        wrap.querySelectorAll('.mjump-btn').forEach((b) => {
+          b.addEventListener('click', () => { closeModal(); jumpToChapter(b.dataset.mjump); });
+        });
+      }
+    }
+
+    function drawInteractiveSeaChart(mapCv) {
+      const c = mapCv.getContext('2d');
+      const W = mapCv.width, H = mapCv.height;
+      c.clearRect(0, 0, W, H);
+      c.imageSmoothingEnabled = false;
+      if (IMAGES.seaChartMap) c.drawImage(IMAGES.seaChartMap, 0, 0, W, H);
+
+      const sb = state.starterBoat;
+      const fogCv = document.createElement('canvas');
+      fogCv.width = W; fogCv.height = H;
+      const fc = fogCv.getContext('2d');
+      fc.fillStyle = 'rgba(12, 19, 28, 0.80)';
+      fc.fillRect(0, 0, W, H);
+      fc.fillStyle = 'rgba(28, 41, 56, 0.45)';
+      for (let fx = 30; fx < W; fx += 58) {
+        for (let fy = 26; fy < H; fy += 48) {
+          fc.beginPath(); fc.arc(fx + ((fy * 7) % 19), fy, 28, 0, Math.PI * 2); fc.fill();
+        }
+      }
+      fc.globalCompositeOperation = 'destination-out';
+      const allClear = [...sb.exploredPoints, { x: sb.mapX, y: sb.mapY, r: 78 }];
+      allClear.forEach((pt) => {
+        const g = fc.createRadialGradient(pt.x, pt.y, pt.r * 0.42, pt.x, pt.y, pt.r);
+        g.addColorStop(0, 'rgba(0,0,0,1)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        fc.fillStyle = g;
+        fc.beginPath(); fc.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); fc.fill();
+      });
+      c.drawImage(fogCv, 0, 0);
+
+      SEA_MAP_LANDMARKS.forEach((lm) => {
+        const isExplored = allClear.some((pt) => Math.hypot(pt.x - lm.x, pt.y - lm.y) < pt.r * 0.82);
+        if (isExplored) {
+          c.fillStyle = lm.isAtoll ? '#f59e0b' : '#38bdf8';
+          c.beginPath(); c.arc(lm.x, lm.y, 6, 0, Math.PI * 2); c.fill();
+          c.strokeStyle = '#fef3c7'; c.lineWidth = 1.5; c.stroke();
+          c.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+          const tw = Math.ceil(c.measureText(lm.name).width) + 10;
+          c.fillStyle = 'rgba(13, 19, 27, 0.86)';
+          c.fillRect(lm.x - tw / 2, lm.y + 9, tw, 16);
+          c.fillStyle = '#fef3c7'; c.textAlign = 'center';
+          c.fillText(lm.name, lm.x, lm.y + 21);
+        } else {
+          c.fillStyle = 'rgba(148, 163, 184, 0.55)';
+          c.font = 'bold 11px "Inter", sans-serif';
+          c.textAlign = 'center';
+          c.fillText('？迷雾海域', lm.x, lm.y);
+        }
+      });
+
+      if (sb.targetMapX !== null && sb.targetMapY !== null) {
+        c.save();
+        c.strokeStyle = '#fbbf24'; c.lineWidth = 2; c.setLineDash([6, 4]);
+        c.beginPath(); c.moveTo(sb.mapX, sb.mapY); c.lineTo(sb.targetMapX, sb.targetMapY); c.stroke();
+        c.restore();
+        c.strokeStyle = '#ef4444'; c.lineWidth = 2;
+        c.beginPath(); c.arc(sb.targetMapX, sb.targetMapY, 8, 0, Math.PI * 2); c.stroke();
+      }
+
+      c.fillStyle = '#10b981';
+      c.beginPath();
+      c.moveTo(sb.mapX + 9, sb.mapY);
+      c.lineTo(sb.mapX - 7, sb.mapY - 6);
+      c.lineTo(sb.mapX - 4, sb.mapY);
+      c.lineTo(sb.mapX - 7, sb.mapY + 6);
+      c.closePath();
+      c.fill();
+    }
+
+    function getActiveObjectiveText() {
+      if (state.segment === 'seg1_lab') {
+        if (!state.flags.labDoorUnlocked) return '【1-1A 岸上基因实验室】爬左铁梯上二层拉下应急闸，再顺二层右侧铁梯爬下来冲出外墙防爆门！';
+        return '【1-1A 岸上断崖】向右跑出混凝土堡垒门来到海崖边纵身跳海！';
+      }
+      if (state.segment === 'seg1_dive') {
+        return '【1-1B 戴夫级深海峡谷】W/A/S/D 潜游避开水面巡逻艇船底探照灯，靠近海底发光巨蚌珊瑚泉回氧，向右潜入深渊海沟！';
+      }
+      if (state.segment === 'seg2_homeland') {
+        if (state.flags.pirateWarningActive) return '【1-3 海盗追击】快跑回船尾握住【船舵】向右全速逃跑！';
+        if (state.flags.drifterTalked) return '【前往外海战区】从底层西码头登船握舵驶向左外海（x < 980）。';
+        if (state.flags.atollSleptInBed) return '【1-2B 漂流者情报】去二层船壳酒馆前与【漂流者阿海】对话。';
+        if (state.flags.atollTradedOnce) return '【1-2B 盖被睡觉】进二层集装箱卧舱在床边按 [E] 躺下盖被子睡觉。';
+        if (state.skiff.aboard && (state.flags.seg2SalvagedCount < 1 || state.flags.seg2FishedCount < 1)) {
+          return '【1-2A 五层海面】握舵开到前置浮物处松舵打捞入铝箱，钓1条鱼后向右靠泊三层环礁。';
+        }
+        return '【1-2B 纯0°三层环礁】爬铁梯上二层找【杂货铺阿琳】交易。';
+      }
+      if (state.segment === 'seg3_pirate') {
+        if (!state.flags.met37InBrig) return '【1-4 闭合底舱】向右走到铁笼前，与关在笼子里面的37号对话。';
+        if (!state.flags.enemyPirateBurning) return '【1-5 瓦片海战甲板】爬梯上露天甲板：从弹药架抱起破甲弹 → 装填船首主炮轰燃敌舰！';
+        if (!state.flags.freedSanqiFromBrig) return '【1-6 下舱救人】顺舱梯下底舱撬锁救出“三七”（三七走到梯口背视爬梯跟随）。';
+        return '【1-6 割索夺船】带三七到露天甲板最右端船尾割断系缆夺船！';
+      }
+      return '【双主角切换RPG起始船】A/D走动、W/S爬舱梯、走近船舵/蒸馏灶/铁柜/尾吊小船按 E 交互；点左上双头像或按 Tab 切换小汐与三七！';
+    }
+
+    // ============================================================================
+    // 10. CHAPTER INITIALIZATION & TRANSITIONS
+    // ============================================================================
+    function populateSeaLootAndFish() {
+      state.floatingLoots = [
+        { id: 'fl1', spriteCol: 0, itemId: 'water',   x: 520,  used: false, name: '蓝色塑料淡水桶' },
+        { id: 'fl2', spriteCol: 1, itemId: 'scrap',   x: 890,  used: false, name: '缠网废钢齿轮' },
+        { id: 'fl3', spriteCol: 2, itemId: 'chart',   x: 1240, used: false, name: '防水海图密封筒' },
+        { id: 'fl4', spriteCol: 3, itemId: 'circuit', x: 1540, used: false, name: '军绿电子仪器箱' },
+        { id: 'fl5', spriteCol: 4, itemId: 'filter',  x: 1790, used: false, name: '浮球合金补给箱' }
+      ];
+      state.fishSchools = [
+        { id: 'fs1', x: 710,  itemId: 'bass',    used: false },
+        { id: 'fs2', x: 1390, itemId: 'snapper', used: false }
+      ];
+    }
+
+    function playTransitionCurtain(captionText, holdMs, callback) {
+      const cur = document.getElementById('fadeCurtain');
+      document.getElementById('curtainCaption').textContent = captionText;
+      cur.style.opacity = '1';
+      closeDialogue();
+      closeSpatialContainer();
+      state.nearPrompt = null;
+      setTimeout(() => {
+        if (callback) callback();
+        setTimeout(() => { cur.style.opacity = '0'; }, 380);
+      }, holdMs);
+    }
+
+    function jumpToChapter(key) {
+      closeDialogue();
+      closeModal();
+      closeSpatialContainer();
+      state.nearPrompt = null;
+      state.cannonAim.active = false;
+      state.cannonFlight.active = false;
+      state.sleepAnim.active = false;
+      state.diveParticles = [];
+
+      if (key === 'title') { openTitleScreen(); return; }
+      if (key === 'prologue') { startPrologueSequence(); return; }
+
+      state.titleOpen = false;
+      document.getElementById('titleScreenOverlay').classList.add('hidden');
+      state.cgPlayer.open = false;
+      document.getElementById('cgOverlay').classList.add('hidden');
+
+      const highlightKey = key === 'seg3_deck' ? 'seg3_pirate' : key;
+      document.querySelectorAll('.jump-seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.jump === highlightKey));
+
+      if (key === 'seg1_lab' || key === 'seg1') {
+        state.segment = 'seg1_lab';
+        state.weatherIdx = 2;
+        state.dayCount = 1;
+        state.clockMinutes = 21 * 60 + 20;
+        state.heroId = 'sanqi';
+        state.sanqiWearingJacket = false;
+        state.flags.labDoorUnlocked = false;
+        state.flags.cliffCutsceneDone = false;
+        state.player.mode = 'ground';
+        state.player.x = 265;
+        state.player.y = LAB_1F_Y;
+        state.player.vx = 0; state.player.vy = 0;
+        state.player.face = 1;
+        state.partner.active = false;
+        state.cameraX = 0; state.cameraY = 0;
+        renderBottomPocketBar();
+        startDialogue([
+          { speaker: '实验品37号', bust: 3, text: '（电网瘫痪水柜解锁了！爬左检修梯上二层拉下应急门闸，再顺二层右梯爬下去冲向海崖！）' }
+        ]);
+        return;
+      }
+
+      if (key === 'seg1_dive') {
+        state.segment = 'seg1_dive';
+        state.weatherIdx = 2;
+        state.heroId = 'sanqi';
+        state.sanqiWearingJacket = false;
+        state.oxygen = 94;
+        state.player.mode = 'swim';
+        state.player.x = 340;
+        state.player.y = 220;
+        state.player.vx = 0; state.player.vy = 0;
+        state.player.face = 1;
+        state.partner.active = false;
+        state.cameraX = 0; state.cameraY = 0;
+        renderBottomPocketBar();
+        return;
+      }
+
+      if (key === 'seg2_skiff' || key === 'seg2_atoll') {
+        state.segment = 'seg2_homeland';
+        state.weatherIdx = 0;
+        state.dayCount = 1;
+        state.clockMinutes = 15 * 60 + 10;
+        state.heroId = 'xiaoxi';
+        state.partner.active = false;
+        state.player.mode = 'ground';
+        state.cameraY = 0;
+        populateSeaLootAndFish();
+        state.pirateChaser.active = false;
+        state.flags.pirateWarningActive = false;
+        state.skiff.fromMothership = false;
+
+        if (key === 'seg2_skiff') {
+          state.skiff.aboard = true;
+          state.skiff.x = 640;
+          state.skiff.localX = -55;
+          state.skiff.steering = false;
+          state.player.x = state.skiff.x + state.skiff.localX;
+          state.player.y = SEA_MAIN_Y - 45;
+          state.cameraX = 180;
+          renderBottomPocketBar();
+          startDialogue([
+            { speaker: '小汐', bust: 0, text: '去船尾握【船舵】开船靠近前置浮物，松舵打捞进船上铝货箱，再钓条鱼回锈锚环礁吧。' }
+          ]);
+        } else {
+          state.skiff.aboard = false;
+          state.skiff.steering = false;
+          state.skiff.x = 1885;
+          addItemToSlots(state.pocket, 'bass', 1);
+          state.stamina = 36;
+          state.player.x = 2230;
+          state.player.y = ATOLL_T1_Y;
+          state.cameraX = 2000;
+          renderBottomPocketBar();
+        }
+        return;
+      }
+
+      if (key === 'seg3_pirate' || key === 'seg3_deck') {
+        state.segment = 'seg3_pirate';
+        state.weatherIdx = 1;
+        state.clockMinutes = 18 * 60 + 40;
+        state.heroId = 'xiaoxi';
+        state.sanqiWearingJacket = true;
+        state.partner.active = true;
+        state.flags.carryingCannonShell = false;
+        state.flags.enemyPirateBurning = false;
+        state.flags.freedSanqiFromBrig = false;
+        state.cameraX = 0; state.cameraY = 0;
+
+        if (key === 'seg3_deck') {
+          state.piratePlane = 'deck';
+          state.flags.met37InBrig = true;
+          state.flags.rivalPirateAttacked = true;
+          state.player.mode = 'ground';
+          state.player.x = 415;
+          state.player.y = PIRATE_DECK_Y;
+          state.player.face = 1;
+          state.partner.plane = 'brig';
+          renderBottomPocketBar();
+        } else {
+          state.piratePlane = 'brig';
+          state.flags.met37InBrig = false;
+          state.flags.rivalPirateAttacked = false;
+          state.player.mode = 'ground';
+          state.player.x = 310;
+          state.player.y = 454;
+          state.player.face = 1;
+          state.partner.plane = 'brig';
+          state.partner.x = 768;
+          state.partner.y = 454;
+          state.partner.face = -1;
+          state.partner.mode = 'ground';
+          renderBottomPocketBar();
+          startDialogue([
+            { speaker: '小汐', bust: 1, text: '被押进锈钩帮炮艇封闭的底舱了……右边铁笼栅栏里面，好像锁着一个穿破黄机修服的少年？' }
+          ]);
+        }
+        return;
+      }
+
+      if (key === 'mothership') {
+        state.segment = 'mothership';
+        state.sanqiWearingJacket = true;
+        state.weatherIdx = 0;
+        state.clockMinutes = 9 * 60 + 30;
+        state.cameraX = 0; state.cameraY = 0;
+        // Point 4: Default RPG Control = Xiaoxi on Upper Deck, Partner AI = Sanqi inside Lower Cabin!
+        state.heroId = 'xiaoxi';
+        const geo = getStarterBoatGeometry();
+        state.player.mode = 'ground';
+        state.player.x = geo.helmX - 24;
+        state.player.y = geo.upperDeckY;
+        state.player.face = 1;
+        state.player.moving = false;
+
+        state.partner.active = true;
+        state.partner.mode = 'ground';
+        state.partner.deck = 1;
+        state.partner.targetDeck = 1;
+        state.partner.x = geo.distX + 36;
+        state.partner.y = geo.lowerFloorY;
+        state.partner.targetX = geo.distX + 36;
+        state.partner.face = 1;
+        state.partner.wait = 1.6;
+        state.partner.task = '💧 照看蒸馏炉';
+        renderBottomPocketBar();
+        renderTopLeftPixelHud();
+      }
+    }
+
+    function triggerPirateApproach() {
+      state.flags.pirateWarningActive = true;
+      state.pirateChaser.active = true;
+      state.pirateChaser.x = state.skiff.x - 500;
+      Sound.alarm();
+      startDialogue([
+        { speaker: '小汐', bust: 1, text: '桅顶红灯报警——是15节航速的【锈钩帮】柴油炮艇！快跑回船尾握住【船舵】往右全速逃跑！' }
+      ]);
+    }
+
+    // ============================================================================
+    // 11. SIMULATION UPDATE LOOP
+    // ============================================================================
+    let prevFootIdx = -1;
+    let prevClimbIdx = -1;
+
+    function updateSimulation(dt) {
+      state.time += dt;
+      if (state.screenShake > 0) state.screenShake = Math.max(0, state.screenShake - dt * 18);
+
+      for (let i = 0; i < 85; i++) {
+        const r = state.rainDrops[i];
+        r.y += r.spd * dt;
+        r.x -= 64 * dt;
+        if (r.y > 540) { r.y = -12; r.x = Math.random() * 1020; }
+        if (r.x < -20) r.x += 1000;
+      }
+
+      if (state.titleOpen) {
+        renderAnimatedPixelScene(titleBgCtx, 960, 540, 'titleBg', state.time);
+        return;
+      }
+
+      if (state.cgPlayer.open) {
+        if (state.cgPlayer.phase === 'cg_image') {
+          const cg = STORY_CGS[state.cgPlayer.slideIdx];
+          if (cg) renderAnimatedPixelScene(cgCtx, 960, 540, cg.imgKey, state.time);
+        }
+        return;
+      }
+
+      if (state.modalOpen) {
+        // Keep live 320x180 pixel animations ticking inside the CG Album grid!
+        if (state.modalView === 'album') {
+          document.querySelectorAll('canvas[data-live-cg]').forEach((cv) => {
+            renderAnimatedPixelScene(cv.getContext('2d'), 320, 180, cv.dataset.liveCg, state.time);
+          });
+        }
+        return;
+      }
+
+      if (!state.dialogue.open) {
+        state.clockMinutes += dt * 1.4;
+        if (state.clockMinutes >= 1440) { state.clockMinutes -= 1440; state.dayCount++; }
+      }
+
+      renderTopLeftPixelHud();
+      updateSpatialContainerScreenPos();
+
+      if (state.cannonFlight.active) {
+        state.cannonFlight.t += dt;
+        if (state.cannonFlight.t >= state.cannonFlight.dur) {
+          state.cannonFlight.active = false;
+          state.flags.enemyPirateBurning = true;
+          state.screenShake = 12;
+          Sound.boom();
+          state.explosions.push({ x: state.cannonFlight.endX, y: state.cannonFlight.endY, t: 0, maxT: 0.75 });
+          setTimeout(() => {
+            startDialogue([
+              { speaker: '小汐', bust: 0, text: '正中黑烟团敌舰【蒸汽轮机舱】！敌船起火冒黑烟了——趁甲板上的海盗全在救火，快顺舱口铁梯下底舱救37号！' }
+            ]);
+          }, 520);
+        }
+      }
+      state.explosions.forEach((ex) => { ex.t += dt; });
+      state.explosions = state.explosions.filter((ex) => ex.t < ex.maxT);
+
+      if (state.cannonAim.active) {
+        state.cannonAim.reticlePhase += dt * 2.25;
+        return;
+      }
+
+      const locked = state.dialogue.open || state.sleepAnim.active;
+      const dx = locked ? 0 : ((state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0));
+      const dy = locked ? 0 : ((state.keys.down ? 1 : 0) - (state.keys.up ? 1 : 0));
+
+      if (state.segment === 'seg1_lab') updateSeg1Lab(dt, dx, dy);
+      else if (state.segment === 'seg1_dive') updateSeg1Dive(dt, dx, dy);
+      else if (state.segment === 'seg2_homeland') updateSeg2Homeland(dt, dx, dy);
+      else if (state.segment === 'seg3_pirate') updateSeg3Pirate(dt, dx, dy);
+      else if (state.segment === 'mothership') updateStarterBoatRpg(dt, dx, dy);
+    }
+
+    // --- ACT 1-1A: ONSHORE CONCRETE BIO-LAB (Symmetric Left/Right Ladders + Bunker Cliff Seam + Parabolic Cliff Dive!) ---
+    function updateSeg1Lab(dt, dx, dy) {
+      const p = state.player;
+      state.nearPrompt = null;
+      if (p.actionTimer > 0) p.actionTimer = Math.max(0, p.actionTimer - dt);
+
+      // Update splash particles during parabolic cliff jump!
+      state.diveParticles.forEach((pt) => {
+        pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 420 * dt; pt.alpha -= dt * 1.4;
+      });
+      state.diveParticles = state.diveParticles.filter((pt) => pt.alpha > 0);
+
+      // Parabolic Cliff-Dive Jump Physics (NO instant teleport!)
+      if (p.mode === 'cliff_jump') {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 540 * dt;
+        state.cameraX += (Math.max(0, Math.min(1850 - 960, p.x - 420)) - state.cameraX) * Math.min(1, dt * 7);
+
+        if (p.y >= 506 && !p._splashed) {
+          p._splashed = true;
+          Sound.splash();
+          for (let i = 0; i < 24; i++) {
+            state.diveParticles.push({
+              x: p.x + (Math.random() - 0.5) * 26,
+              y: 500,
+              vx: (Math.random() - 0.5) * 180,
+              vy: -120 - Math.random() * 170,
+              r: 2 + Math.random() * 2.5,
+              alpha: 1.0
+            });
+          }
+          setTimeout(() => {
+            p._splashed = false;
+            playTransitionCurtain('纵身跃入暴风夜海 · 潜入水下珊瑚峡谷 (深度 0m → 48m)', 750, () => {
+              jumpToChapter('seg1_dive');
+              startDialogue([
+                { speaker: '实验品37号', bust: 3, text: '（水面两艘研究所巡逻艇正在用船底探照灯扫射海面！往深处游，靠近海底发光的巨蚌珊瑚泉就能补充氧气！）' }
+              ]);
+            });
+          }, 340);
+        }
+        return;
+      }
+
+      // TWO Symmetric Ladders on 2F Catwalk: Left Ascent (x=432) & Right Descent (x=856)!
+      const labLadders = [
+        { x: 432, yTop: LAB_2F_Y, yBot: LAB_1F_Y },
+        { x: 856, yTop: LAB_2F_Y, yBot: LAB_1F_Y }
+      ];
+      let activeLad = null;
+      for (const ld of labLadders) {
+        if (Math.abs(p.x - ld.x) <= 28) { activeLad = ld; break; }
+      }
+
+      if (p.mode === 'climb' && p._lad) {
+        const ld = p._lad;
+        p.moving = dy !== 0;
+        if (dy !== 0) {
+          p.y += dy * CLIMB_SPEED * dt;
+          p.climbDist += Math.abs(dy * CLIMB_SPEED * dt);
+          const ci = Math.floor(p.climbDist / CLIMB_STRIDE_PX) % 4;
+          if (ci !== prevClimbIdx && ci % 2 === 0) Sound.climb();
+          prevClimbIdx = ci;
+        }
+        p.x = ld.x;
+        if (p.y <= ld.yTop) { p.y = ld.yTop; p.mode = 'ground'; p._lad = null; }
+        else if (p.y >= ld.yBot) { p.y = ld.yBot; p.mode = 'ground'; p._lad = null; }
+      } else {
+        p.mode = 'ground';
+        if (activeLad && dy !== 0) {
+          if ((dy < 0 && p.y > activeLad.yTop + 2) || (dy > 0 && p.y < activeLad.yBot - 2)) {
+            p.mode = 'climb'; p._lad = activeLad; p.x = activeLad.x;
+          }
+        }
+        if (p.mode === 'ground') {
+          p.moving = dx !== 0;
+          if (dx !== 0) {
+            p.face = dx > 0 ? 1 : -1;
+            let nx = p.x + dx * WALK_SPEED * dt;
+            if (Math.abs(p.y - LAB_2F_Y) < 6) {
+              // Bounded cleanly by 2F guardrail (180..874) so player descends via Right Ladder x=856 (NO instant teleport drop!)
+              nx = Math.max(180, Math.min(874, nx));
+            } else {
+              // Electrified spill at x = 515 .. 780 blocks 1F center
+              if (p.x < 512 && nx >= 512) {
+                nx = 511;
+                startDialogue([{ speaker: '实验品37号', bust: 3, text: '地面营养液带高压电！爬左边铁梯（按 W）上二层检修桥，再从二层右端铁梯爬下去。' }]);
+              } else if (p.x > 784 && nx <= 784) {
+                nx = 785;
+              }
+              const rightBound = state.flags.labDoorUnlocked ? 1455 : 1030;
+              if (!state.flags.labDoorUnlocked && nx >= 1028) {
+                nx = 1026;
+                startDialogue([{ speaker: '实验品37号', bust: 3, text: '外墙防爆门还锁着，先爬上二层拉下红色应急闸！' }]);
+              }
+              nx = Math.max(85, Math.min(rightBound, nx));
+            }
+            const dlt = Math.abs(nx - p.x);
+            p.x = nx;
+            p.walkDist += dlt;
+            const fi = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+            if (dlt > 0.05 && fi !== prevFootIdx && (fi === 1 || fi === 5)) Sound.step();
+            prevFootIdx = fi;
           }
         }
       }
 
-      if (STATE.playerVessel) {
-        STATE.playerVessel.update(dt);
-      }
-      updateTopHUD();
-    } else if (STATE.mode === 'DIVE' && STATE.diveCtrl) {
-      const d = STATE.diveCtrl;
-      let mx = 0;
-      let my = 0;
-      if (STATE.keys.KeyA || STATE.keys.ArrowLeft || STATE.dpad.left) mx -= 1;
-      if (STATE.keys.KeyD || STATE.keys.ArrowRight || STATE.dpad.right) mx += 1;
-      if (STATE.keys.KeyW || STATE.keys.ArrowUp || STATE.dpad.up) my -= 1;
-      if (STATE.keys.KeyS || STATE.keys.ArrowDown || STATE.dpad.down) my += 1;
-      const sprint = Boolean(STATE.keys.ShiftLeft || STATE.keys.ShiftRight || STATE.dpad.sprint);
-
-      d.setInput({ moveX: mx, moveY: my, sprint });
-      const prevTask = d.activeCutTask;
-      d.update(dt);
-
-      // Gill-slit mutation bonus: hovering still regenerates slight dissolved oxygen!
-      if (hasMutation('gill_slits') && mx === 0 && my === 0 && d.state === 'DIVING') {
-        d.air = Math.min(d.maxAir, d.air + 0.75 * dt);
+      if (!state.flags.labDoorUnlocked && Math.abs(p.y - LAB_2F_Y) < 10 && Math.abs(p.x - 660) < 56) {
+        state.nearPrompt = {
+          worldX: 660, worldY: LAB_2F_Y - 86, label: '[E] 拉下外墙防爆门应急解锁闸',
+          onTrigger: () => {
+            state.flags.labDoorUnlocked = true;
+            p.actionTimer = 0.45; p.actionFrame = 15;
+            Sound.loot();
+            startDialogue([{ speaker: '实验品37号', bust: 3, text: '防爆门弹开了！顺右边铁梯（按 S）爬下一层冲出堡垒外海崖！' }]);
+          }
+        };
+      } else if (activeLad && p.mode === 'ground') {
+        const onTop = Math.abs(p.y - LAB_2F_Y) < 10;
+        state.nearPrompt = {
+          worldX: activeLad.x, worldY: p.y - 86,
+          label: onTop ? '[S] 顺检修梯爬下一层' : '[W] 爬检修梯上二层'
+        };
       }
 
-      // Dynamic underwater Web Audio low-pass filter!
-      SFX.setDepthFilter(d.y);
-
-      // Check harpoon hits on predators (allowing players to stun/repel sharks & anglers!)
-      d.harpoons.forEach((h) => {
-        if (!h.active) return;
-        d.predators.forEach((p) => {
-          if (Math.hypot(h.x - p.x, h.y - p.y) < 11) {
-            h.active = false;
-            p.hp = (p.hp || 70) - 38;
-            p.vx = (p.x >= d.x ? 1 : -1) * 9;
-            p.state = 'PATROL';
-            SFX.playHullHit();
-            if (p.hp <= 0) {
-              p.y = 9999; // Defeated predator sinks into abyss
-              STATE.resources.crops += 2;
-              showToast(`🔱 击退【${p.name}】！割取高能鱼肉口粮 +2！`, 'good');
+      // Reach Rocky Coastal Cliff Brink (x >= 1425) -> Trigger Parabolic Cliff-Dive Jump!
+      if (!state.flags.cliffCutsceneDone && p.x >= 1420 && Math.abs(p.y - LAB_1F_Y) < 14) {
+        state.flags.cliffCutsceneDone = true;
+        Sound.alarm();
+        startDialogue([
+          { speaker: '岸上研究所安保长', bust: 5, text: '追上断崖了！37号就在崖边，快封死退路！' },
+          {
+            speaker: '实验品37号', bust: 3,
+            text: '（深吸一口暴雨海风，颈侧银青鱼鳃张开——跳下去！）',
+            onFinish: () => {
+              p.mode = 'cliff_jump';
+              p.face = 1;
+              p.vx = 148;
+              p.vy = -215;
+              p._splashed = false;
+              Sound.climb();
             }
           }
+        ]);
+      }
+
+      state.cameraX += (Math.max(0, Math.min(1820 - 960, p.x - 400)) - state.cameraX) * Math.min(1, dt * 7.5);
+      state.cameraY = 0;
+      document.getElementById('contextStatusHint').textContent = '1-1A 岸上混凝土基因实验室（双脚平踩+双检修梯+悬崖跳水动画）';
+    }
+
+    // --- ACT 1-1B: DEDICATED DAVE-THE-DIVER BENCHMARK UNDERWATER CANYON (2400x840) ---
+    const PATROL_BOATS = [
+      { baseX: 660,  amp: 65, spd: 0.9, phase: 0.2 },
+      { baseX: 1290, amp: 80, spd: 1.1, phase: 2.0 },
+      { baseX: 1840, amp: 70, spd: 1.0, phase: 3.8 }
+    ];
+    const CLAM_VENTS = [
+      { x: 880,  y: 652 },
+      { x: 1560, y: 682 }
+    ];
+
+    function updateSeg1Dive(dt, dx, dy) {
+      const p = state.player;
+      state.nearPrompt = null;
+
+      // Smooth Dave-the-Diver underwater inertia!
+      const targetVx = dx * 148;
+      const targetVy = dy * 126;
+      p.vx += (targetVx - p.vx) * Math.min(1, dt * 8.5);
+      p.vy += (targetVy - p.vy) * Math.min(1, dt * 8.5);
+      p.moving = Math.hypot(p.vx, p.vy) > 14;
+      if (dx !== 0) p.face = dx > 0 ? 1 : -1;
+
+      p.x = Math.max(235, Math.min(2260, p.x + p.vx * dt));
+      // Seafloor contour varies smoothly across canyon depth
+      const floorLimit = p.x < 600 ? 590 : (p.x < 1350 ? 655 : 715);
+      p.y = Math.max(126, Math.min(floorLimit, p.y + p.vy * dt));
+
+      // Spawn swimming trail bubbles & Giant Clam Vent rising oxygen bubbles
+      if (p.moving && Math.random() < 0.38) {
+        state.diveParticles.push({
+          x: p.x - p.face * 24, y: p.y + (Math.random() - 0.5) * 10,
+          vx: -p.face * 12, vy: -35 - Math.random() * 25, r: 2, alpha: 0.85, isBubble: true
         });
+      }
+      CLAM_VENTS.forEach((v) => {
+        if (Math.random() < 0.28) {
+          state.diveParticles.push({
+            x: v.x + (Math.random() - 0.5) * 26, y: v.y - 24,
+            vx: Math.sin(state.time * 3) * 8, vy: -58 - Math.random() * 32, r: 2.5 + Math.random() * 2, alpha: 0.95, isBubble: true
+          });
+        }
+      });
+      state.diveParticles.forEach((pt) => {
+        pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.alpha -= dt * 0.48;
+      });
+      state.diveParticles = state.diveParticles.filter((pt) => pt.alpha > 0 && pt.y > 92);
+
+      // Update schools of reef fish (dart away when 37号 swims close!)
+      state.diveFish.forEach((f) => {
+        const dist = Math.hypot(f.x - p.x, f.y - p.y);
+        if (dist < 95) {
+          f.vx = Math.sign(f.x - p.x || 1) * 95;
+        } else if (Math.abs(f.vx) > 38) {
+          f.vx *= 0.96;
+        }
+        f.x += f.vx * dt;
+        if (f.x < 280) { f.x = 280; f.vx = Math.abs(f.vx); }
+        if (f.x > 2180) { f.x = 2180; f.vx = -Math.abs(f.vx); }
       });
 
-      // If active cutting completed, mark world node harvested & check clues
-      if (prevTask && !d.activeCutTask && d._targetNodeRef) {
-        d._targetNodeRef.harvested = true;
-        SFX.playHookCatch();
-        showToast(`🎒 已收入水下背包：【${d._targetNodeRef.name}】`, 'good');
-        d._targetNodeRef = null;
-      }
+      // Depth-scaled Oxygen drain + Giant Clam Coral Bubble Vent refill!
+      const depthFactor = 1 + Math.max(0, (p.y - 120) / 600) * 0.45;
+      state.oxygen = Math.max(8, state.oxygen - dt * 3.5 * depthFactor);
 
-      // v1.0 Anchor Tension 100% Dilemma trigger
-      if (d.anchorTension >= 0.99 && !STATE.anchorDilemmaOpen) {
-        d.isWinchPulling = false;
-        openAnchorTensionDilemma();
-      }
-
-      // Emergency O2 depletion or death auto-settle
-      if (d.state === 'SURFACED' || d.hp <= 0) {
-        finishDiveAndSettle(d.hp <= 0);
-      }
-    } else if (STATE.mode === 'SKIFF' && STATE.skiffCtrl) {
-      const sk = STATE.skiffCtrl;
-      let move = 0;
-      if (STATE.keys.KeyA || STATE.keys.ArrowLeft) move -= 1;
-      if (STATE.keys.KeyD || STATE.keys.ArrowRight) move += 1;
-      sk.setSailInput(move);
-      const prevCollected = sk.collectedCargo.length;
-      sk.update(dt);
-
-      if (sk.collectedCargo.length > prevCollected) {
-        const latest = sk.collectedCargo[sk.collectedCargo.length - 1];
-        SFX.playHookCatch();
-        showToast(`🪝 钩索捞起：【${latest.name}】！`, 'good');
-      }
-
-      // Reef snag modal trigger
-      if (sk.grappleHook.state === 'SNAGGED' && !isModalOpen()) {
-        openModal('🪨 钩爪挂住水下暗礁！', `
-          <p>沉重的钩爪卡在了锋利的珊瑚礁缝中，海流正在拉扯小艇！请选择处理动作：</p>
-          <div class="grid-cards">
-            <button type="button" class="dock-btn teal" data-action="snag-choice" data-choice="SKILL_SHAKE">🎯 巧力抖绳解脱 (推荐)</button>
-            <button type="button" class="dock-btn amber" data-action="snag-choice" data-choice="HARD_YANK">💪 硬拽脱钩 (艇体受损)</button>
-            <button type="button" class="dock-btn" data-action="snag-choice" data-choice="CUT_LINE">✂️ 割线保船</button>
-          </div>
-        `);
-      }
-
-      // Update Dual-Bar Fishing UI if active
-      if (sk.activeFishing) {
-        const fg = sk.activeFishing;
-        const snap = fg.getStateSnapshot();
-        reelTickAccum += dt;
-        if (reelTickAccum > 0.14 && fg.isFishInsideGreenBar()) {
-          reelTickAccum = 0;
-          SFX.playReelTick(snap.tension);
-        }
-
-        const barEl = document.getElementById('fish-green-bar');
-        const fishEl = document.getElementById('fish-sprite-marker');
-        const zStat = document.getElementById('fish-zone-status');
-        const tPct = document.getElementById('fish-tension-pct');
-        const tFill = document.getElementById('fish-tension-fill');
-        const sTxt = document.getElementById('fish-stam-text');
-        const sFill = document.getElementById('fish-stam-fill');
-        const lTxt = document.getElementById('fish-line-text');
-        const lFill = document.getElementById('fish-line-fill');
-        const pBadge = document.getElementById('fish-perfect-badge');
-
-        const leftPct = clamp((snap.greenBarCenter - snap.greenBarSize * 0.5) * 100, 0, 100 - snap.greenBarSize * 100);
-        if (barEl) {
-          barEl.style.left = leftPct + '%';
-          barEl.style.width = (snap.greenBarSize * 100) + '%';
-        }
-        if (fishEl) fishEl.style.left = clamp(snap.fishPos * 100, 3, 97) + '%';
-        if (zStat) {
-          zStat.textContent = snap.inCritZone && snap.isFishInBar ? '🔥 2x 暴击削体！' : (snap.isFishInBar ? '✓ 绿条锁定中' : '✗ 脱出伤线！');
-          zStat.style.color = snap.isFishInBar ? (snap.inCritZone ? '#fbbf24' : '#4ade80') : '#f87171';
-        }
-        if (tPct) tPct.textContent = Math.round(snap.tension * 100) + '%';
-        if (tFill) {
-          tFill.style.width = Math.round(snap.tension * 100) + '%';
-          tFill.style.background = snap.tension >= 0.95 ? '#ef4444' : (snap.inCritZone ? '#f59e0b' : '#38bdf8');
-        }
-        const stamPct = clamp(Math.round((snap.fishStamina / Math.max(1, snap.maxFishStamina)) * 100), 0, 100);
-        const linePct = clamp(Math.round((snap.lineDurability / Math.max(1, snap.maxLineDurability)) * 100), 0, 100);
-        if (sTxt) sTxt.textContent = stamPct + '%';
-        if (sFill) sFill.style.width = stamPct + '%';
-        if (lTxt) lTxt.textContent = linePct + '%';
-        if (lFill) lFill.style.width = linePct + '%';
-        if (pBadge) pBadge.style.opacity = snap.isPerfect ? '1' : '0.25';
-
-        if (snap.state === 'AWAITING_CHOICE' || snap.state === 'SPECIAL_EVENT') {
-          const spec = fg._gdSpec;
-          const perf = snap.isPerfect;
-          sk.activeFishing = null;
-          openPostCatchModal(spec, perf);
-        } else if (snap.state === 'ESCAPED') {
-          sk.activeFishing = null;
-          document.getElementById('fishing-overlay').style.display = 'none';
-          showToast('🧵 钓线磨损断裂，大鱼脱钩逃走了！', 'danger');
+      for (const v of CLAM_VENTS) {
+        if (Math.abs(p.x - v.x) < 58 && p.y < v.y + 20 && p.y > v.y - 180) {
+          if (state.oxygen < 99 && Math.floor(state.time * 5) % 3 === 0) Sound.bubble();
+          state.oxygen = Math.min(100, state.oxygen + dt * 45);
+          state.nearPrompt = { worldX: v.x, worldY: v.y - 72, label: '巨蚌珊瑚气泡泉 · O₂急速回充中', onTrigger: () => {} };
         }
       }
-    } else if (STATE.mode === 'BATTLE' && STATE.battleCtrl) {
-      const bc = STATE.battleCtrl;
-      const prevProj = bc.projectiles.length;
-      const snap = bc.update(dt);
-      if (bc.projectiles.length > prevProj) {
-        SFX.playCannonFire();
-      }
-      if (snap.canBoardEnemy && !bc._announcedBoard) {
-        bc._announcedBoard = true;
-        renderBottomDock();
-        showToast('⚓ 敌舰引擎失速！现在可点击下方【跳帮夺船】直接接管敌舰！', 'good');
-      }
-      if (snap.battleState === 'ENEMY_SUNK') {
-        finishBattleVictory('SUNK');
-      } else if (snap.battleState === 'PLAYER_SUNK') {
-        // v0.9/v1.0 design rule: Defeat never gives cheap Game Over; lose concrete scrap/cargo & emergency patch!
-        STATE.resources.scrap = Math.max(0, STATE.resources.scrap - 8);
-        for (let r = 0; r < STATE.playerVessel.rows; r++) {
-          for (let c = 0; c < STATE.playerVessel.cols; c++) {
-            const cell = STATE.playerVessel.getCell(r, c);
-            if (cell) { cell.waterLevel = 0.2; cell.breach = 0; cell.hp = Math.max(40, cell.hp); }
+
+      // Check Searchlight Cones Projected from Physical Surface Patrol Boats!
+      PATROL_BOATS.forEach((pb) => {
+        const bx = pb.baseX + Math.sin(state.time * pb.spd + pb.phase) * pb.amp;
+        const lensX = bx - 54;
+        const lensY = 104;
+        const angle = Math.sin(state.time * 1.45 + pb.phase) * 0.36;
+        if (p.y > lensY && p.y < 590) {
+          const dyBeam = p.y - lensY;
+          const beamCenterAtY = lensX + Math.tan(angle) * dyBeam;
+          const halfWidth = 14 + dyBeam * 0.14;
+          if (Math.abs(p.x - beamCenterAtY) < halfWidth) {
+            state.hp = Math.max(35, state.hp - Math.round(14 * dt));
           }
         }
-        STATE.playerVessel.isSinking = false;
-        STATE.battleCtrl = null;
-        STATE.mode = 'SHIP';
-        updateTopHUD();
-        renderBottomDock();
-        showToast('⚠️ 船舱进水过重被迫弃货抢修撤离（损失 8 废铁），已紧急堵漏排空底舱！', 'danger');
+      });
+
+      // Reach Deep Eastern Trench Trawl Net (x >= 2160) -> Trigger Animated Pixel CG-4!
+      if (p.x >= 2160) {
+        p.x = 2145;
+        openSingleCgView(3, () => jumpToChapter('seg2_skiff'));
       }
-    }
-  }
 
-  // ==================== PIXEL CANVAS RENDERER ====================
-  function drawSprite(ctx, key, x, y, w, h, flipX = false) {
-    const im = IMG[key];
-    if (!im || !im.complete || !im.naturalWidth) return false;
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    if (flipX) {
-      ctx.translate(x + w, y);
-      ctx.scale(-1, 1);
-      ctx.drawImage(im, 0, 0, w, h);
-    } else {
-      ctx.drawImage(im, x, y, w, h);
-    }
-    ctx.restore();
-    return true;
-  }
-
-  function renderVesselCutaway(ctx, vessel, centerX, waterY, cellSize, isEnemy = false) {
-    const cols = vessel.cols;
-    const rows = vessel.rows;
-    const totalW = cols * cellSize;
-    const totalH = rows * cellSize;
-
-    ctx.save();
-    const waveBob = Math.sin(STATE.animTime * 2.1 + (isEnemy ? 1.7 : 0)) * 4;
-    const sinkPx = clamp(vessel.sinkDepthOffset * 26, -8, 42);
-    ctx.translate(centerX, waterY + waveBob + sinkPx);
-    ctx.rotate(clamp(vessel.trimAngle, -0.35, 0.35));
-
-    const startX = -totalW * 0.5;
-    const startY = -1.32 * cellSize; // waterline sits around row 1.25
-
-    // Draw cohesive Ark Outer Hull (Stern + Keel + Bow + Bowsprit + Deck Railing + Mast)
-    const hullDark = isEnemy ? '#2b1414' : '#3a2314';
-    const hullMid = isEnemy ? '#4c1d1d' : '#5c3a21';
-    const hullTrim = isEnemy ? '#f87171' : '#d97706';
-
-    // Heavy iron keel beam beneath row 2
-    ctx.fillStyle = '#1e293b';
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(startX - cellSize * 0.35, startY + totalH);
-    ctx.lineTo(startX + totalW + cellSize * 0.38, startY + totalH);
-    ctx.lineTo(startX + totalW + cellSize * 0.18, startY + totalH + 12);
-    ctx.lineTo(startX - cellSize * 0.22, startY + totalH + 12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Stern (rear) & Bow (front) curved wooden/armored hull cheeks
-    ctx.fillStyle = hullMid;
-    ctx.strokeStyle = hullTrim;
-    ctx.lineWidth = 2;
-    if (!isEnemy) {
-      // Stern on left + rudder
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(startX - cellSize * 0.56, startY + totalH - cellSize * 0.72, 12, cellSize * 0.68);
-      ctx.fillStyle = hullMid;
-      ctx.beginPath();
-      ctx.moveTo(startX, startY + cellSize * 0.65);
-      ctx.lineTo(startX - cellSize * 0.52, startY + cellSize * 0.45);
-      ctx.quadraticCurveTo(startX - cellSize * 0.58, startY + cellSize * 1.9, startX - cellSize * 0.32, startY + totalH);
-      ctx.lineTo(startX, startY + totalH);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Prow on right + bowsprit spar
-      ctx.beginPath();
-      ctx.moveTo(startX + totalW, startY + cellSize * 0.75);
-      ctx.lineTo(startX + totalW + cellSize * 0.85, startY + cellSize * 0.38);
-      ctx.quadraticCurveTo(startX + totalW + cellSize * 0.62, startY + cellSize * 2.0, startX + totalW + cellSize * 0.35, startY + totalH);
-      ctx.lineTo(startX + totalW, startY + totalH);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.strokeStyle = '#a16207';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(startX + totalW + cellSize * 0.55, startY + cellSize * 0.55);
-      ctx.lineTo(startX + totalW + cellSize * 1.18, startY + cellSize * 0.22);
-      ctx.stroke();
-    } else {
-      // Enemy mirrored: Prow on left, Stern on right
-      ctx.beginPath();
-      ctx.moveTo(startX, startY + cellSize * 0.75);
-      ctx.lineTo(startX - cellSize * 0.82, startY + cellSize * 0.38);
-      ctx.quadraticCurveTo(startX - cellSize * 0.6, startY + cellSize * 2.0, startX - cellSize * 0.35, startY + totalH);
-      ctx.lineTo(startX, startY + totalH);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = hullDark;
-      ctx.beginPath();
-      ctx.moveTo(startX + totalW, startY + cellSize * 0.65);
-      ctx.lineTo(startX + totalW + cellSize * 0.48, startY + cellSize * 0.48);
-      ctx.quadraticCurveTo(startX + totalW + cellSize * 0.52, startY + cellSize * 1.9, startX + totalW + cellSize * 0.3, startY + totalH);
-      ctx.lineTo(startX + totalW, startY + totalH);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      state.cameraX += (Math.max(0, Math.min(2400 - 960, p.x - 420)) - state.cameraX) * Math.min(1, dt * 7);
+      state.cameraY += (Math.max(0, Math.min(840 - 540, p.y - 260)) - state.cameraY) * Math.min(1, dt * 6);
+      const depthM = ((p.y - 92) * 0.082).toFixed(1);
+      document.getElementById('contextStatusHint').textContent = `1-1B 戴夫级深海峡谷 · 水深 ${depthM}m · O₂ ${Math.round(state.oxygen)}%`;
     }
 
-    // Main deck wooden railing posts across row 1 top
-    ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(startX - cellSize * 0.15, startY + cellSize);
-    ctx.lineTo(startX + totalW + cellSize * 0.15, startY + cellSize);
-    ctx.stroke();
+    // --- ACT 2: 5-LAYER OCEAN + PURE 0° 3-TIER ATOLL ---
+    function updateSeg2Homeland(dt, dx, dy) {
+      const p = state.player;
+      const sk = state.skiff;
+      state.nearPrompt = null;
+      if (p.actionTimer > 0) p.actionTimer = Math.max(0, p.actionTimer - dt);
 
-    // Mast & open-source sail positioned on central mast step
-    drawSprite(ctx, 'mast_pole', -8, startY - cellSize * 0.85, 16, cellSize * 1.85);
-    drawSprite(ctx, isEnemy ? 'sail_pirate_emblem' : 'sail_intact_side', -28, startY - cellSize * 0.78, 56, 52, isEnemy);
-    drawSprite(ctx, isEnemy ? 'flag_pirate' : 'flag_survivor', -4, startY - cellSize * 1.12, 24, 24, isEnemy);
+      state.oceanBgShips.forEach((bs) => {
+        bs.x += bs.spd * dt;
+        if (bs.spd > 0 && bs.x > 2100) bs.x = -180;
+        if (bs.spd < 0 && bs.x < -180) bs.x = 2050;
+      });
+      state.oceanSeagulls.forEach((g) => {
+        g.x += g.spd * dt;
+        if (g.x > 2400) g.x = -120;
+      });
 
-    // Optional Slag Net on player bow
-    if (!isEnemy && STATE.hasSlagNet) {
-      drawSprite(ctx, 'collection_net', startX - 28, startY + cellSize * 1.1, 28, 28);
-    }
+      if (state.sleepAnim.active) {
+        state.sleepAnim.timer += dt;
+        if (state.sleepAnim.timer >= 2.75 && !state.sleepAnim.fadingTriggered) {
+          state.sleepAnim.fadingTriggered = true;
+          playTransitionCurtain(
+            '浮筒下的潮声轻拍着集装箱铁壁，小汐拉紧粗布旧被沉沉睡去……\n\n次日清晨 · 环礁码头传来了救起落水漂流者的喧哗声',
+            1500,
+            () => {
+              state.sleepAnim.active = false;
+              state.sleepAnim.fadingTriggered = false;
+              state.stamina = state.maxStamina;
+              state.hp = state.maxHp;
+              state.dayCount++;
+              state.clockMinutes = 6 * 60 + 45;
+              state.weatherIdx = 0;
+              state.flags.atollSleptInBed = true;
+              state.flags.drifterSpawned = true;
+              p.mode = 'ground';
+              Sound.loot();
+              startDialogue([
+                { speaker: '小汐', bust: 0, text: '（盖着厚被子美美睡了一觉，体力全满！）右边船壳热汤酒馆前围了不少人，过去找那位刚获救的漂流者听听消息。' }
+              ]);
+            }
+          );
+        }
+        return;
+      }
 
-    // Draw each grid cell
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const cell = vessel.getCell(r, c);
-        if (!cell || !cell.exists) continue;
-        const cx = startX + c * cellSize;
-        const cy = startY + r * cellSize;
+      if (sk.aboard) {
+        p.y = SEA_MAIN_Y - 45;
+        if (p.mode === 'fish') {
+          p.moving = false;
+        } else if (sk.steering) {
+          closeSpatialContainer();
+          p.moving = false;
+          sk.localX = -132;
+          if (dx !== 0) {
+            p.face = dx > 0 ? 1 : -1;
+            sk.x = Math.max(250, Math.min(1878, sk.x + dx * 158 * dt));
+          } else {
+            p.face = 1;
+          }
+          p.x = sk.x + sk.localX;
 
-        // Track screen bounding box for click hit-testing
-        const screenX = centerX + cx;
-        const screenY = waterY + waveBob + sinkPx + cy;
-        if (isEnemy) {
-          lastRenderedEnemyCells.push({ partTag: cell.partTag, x: screenX, y: screenY, w: cellSize, h: cellSize });
+          if (!sk.fromMothership && state.flags.drifterTalked && !state.flags.pirateWarningActive && sk.x < 1040) {
+            sk.steering = false;
+            sk.localX = 46;
+            p.x = sk.x + sk.localX;
+            triggerPirateApproach();
+          }
+
+          state.nearPrompt = {
+            worldX: p.x, worldY: p.y - 88,
+            label: sk.x >= 1862 ? '[E] 松舵登岸' : '[E] 松开船舵（回甲板走动）',
+            onTrigger: () => { sk.steering = false; Sound.talk(); }
+          };
         } else {
-          lastRenderedPlayerCells.push({ row: r, col: c, x: screenX, y: screenY, w: cellSize, h: cellSize });
+          p.moving = dx !== 0;
+          if (dx !== 0) {
+            p.face = dx > 0 ? 1 : -1;
+            const nlx = Math.max(-162, Math.min(185, sk.localX + dx * 94 * dt));
+            const dlt = Math.abs(nlx - sk.localX);
+            sk.localX = nlx;
+            p.walkDist += dlt;
+            const fi = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+            if (dlt > 0.05 && fi !== prevFootIdx && (fi === 1 || fi === 5)) Sound.step();
+            prevFootIdx = fi;
+
+            if (!sk.fromMothership && sk.x >= 1860 && sk.localX >= 180 && !state.flags.pirateWarningActive) {
+              closeSpatialContainer();
+              sk.aboard = false;
+              p.x = 2125;
+              p.y = ATOLL_T1_Y;
+              Sound.step();
+              return;
+            }
+          }
+          p.x = sk.x + sk.localX;
+
+          const underLoot = state.floatingLoots.find((fl) => !fl.used && Math.abs(fl.x - p.x) <= 48);
+          const nearFishSchool = state.fishSchools.find((fs) => !fs.used && Math.abs(fs.x - sk.x) <= 185);
+
+          if (underLoot) {
+            state.nearPrompt = {
+              worldX: p.x, worldY: p.y - 88, label: `[E] 打捞${underLoot.name} (-10体力)`,
+              onTrigger: () => {
+                if (state.stamina < 10) {
+                  startDialogue([{ speaker: '小汐', bust: 1, text: '体力不够了！点下方随身栏吃块咸鱼干或回环礁睡一觉吧。' }]);
+                  return;
+                }
+                state.stamina -= 10;
+                underLoot.used = true;
+                p.actionTimer = 0.55; p.actionFrame = 14;
+                if (!addItemToSlots(state.skiffCargoSlots, underLoot.itemId, 1)) {
+                  addItemToSlots(state.pocket, underLoot.itemId, 1);
+                }
+                state.flags.seg2SalvagedCount++;
+                Sound.loot();
+                renderBottomPocketBar();
+                if (state.activeSpatialContainer === 'skiff_box') renderSpatialContainerDom();
+                showLootToast(underLoot.itemId, '+1 (存入小船铝货箱)');
+              }
+            };
+          } else if (Math.abs(sk.localX - (-132)) <= 28) {
+            state.nearPrompt = {
+              worldX: sk.x - 132, worldY: p.y - 88, label: '[E] 握住船舵开船',
+              onTrigger: () => { sk.steering = true; Sound.talk(); }
+            };
+          } else if (Math.abs(sk.localX - 70) <= 28) {
+            state.nearPrompt = {
+              worldX: sk.x + 70, worldY: p.y - 88,
+              label: nearFishSchool ? '[E] 甩竿钓鱼 (-8体力)' : '[E] 钓鱼位（需停在鱼群涟漪旁）',
+              onTrigger: () => {
+                if (!nearFishSchool) {
+                  startDialogue([{ speaker: '小汐', bust: 0, text: '把小船停到前置鱼群涟漪旁边再抛竿吧。' }]);
+                  return;
+                }
+                if (state.stamina < 8) {
+                  startDialogue([{ speaker: '小汐', bust: 1, text: '体力见底啦，先吃口干粮。' }]);
+                  return;
+                }
+                state.stamina -= 8;
+                p.mode = 'fish';
+                Sound.talk();
+                setTimeout(() => {
+                  p.mode = 'ground';
+                  nearFishSchool.used = true;
+                  if (!addItemToSlots(state.skiffFishSlots, nearFishSchool.itemId, 1)) {
+                    addItemToSlots(state.pocket, nearFishSchool.itemId, 1);
+                  }
+                  state.flags.seg2FishedCount++;
+                  Sound.loot();
+                  renderBottomPocketBar();
+                  if (state.activeSpatialContainer === 'skiff_bucket') renderSpatialContainerDom();
+                  showLootToast(nearFishSchool.itemId, '+1 (放入小船活鱼铁桶)');
+                }, 820);
+              }
+            };
+          } else if (Math.abs(sk.localX - (-62)) <= 26) {
+            state.nearPrompt = {
+              worldX: sk.x - 62, worldY: p.y - 88, label: '[E] 打开小船铝货箱（原位储物格）',
+              onTrigger: () => {
+                state.activeSpatialContainer === 'skiff_box' ? closeSpatialContainer() : openSpatialContainer('skiff_box');
+              }
+            };
+          } else if (Math.abs(sk.localX - 0) <= 24) {
+            state.nearPrompt = {
+              worldX: sk.x, worldY: p.y - 88, label: '[E] 打开活鱼铁桶（原位储物格）',
+              onTrigger: () => {
+                state.activeSpatialContainer === 'skiff_bucket' ? closeSpatialContainer() : openSpatialContainer('skiff_bucket');
+              }
+            };
+          } else if (sk.fromMothership && sk.x >= 1800) {
+            state.nearPrompt = {
+              worldX: p.x, worldY: p.y - 88, label: '[E] 收艇返回双人起始船',
+              onTrigger: () => jumpToChapter('mothership')
+            };
+          } else if (!sk.fromMothership && sk.x >= 1860 && sk.localX >= 115 && !state.flags.pirateWarningActive) {
+            state.nearPrompt = {
+              worldX: 2105, worldY: ATOLL_T1_Y - 78, label: '[E] 踏上锈锚环礁底层浮筒码头',
+              onTrigger: () => { closeSpatialContainer(); sk.aboard = false; p.x = 2130; p.y = ATOLL_T1_Y; Sound.step(); }
+            };
+          }
         }
 
-        // Background wood/iron cutaway tile
-        const bgTile = r === 2 ? 'cabin_bg_iron' : 'cabin_bg_wood';
-        if (!drawSprite(ctx, bgTile, cx, cy, cellSize, cellSize)) {
-          ctx.fillStyle = r === 2 ? '#1e293b' : '#5c3a21';
-          ctx.fillRect(cx, cy, cellSize, cellSize);
-        }
-        ctx.fillStyle = 'rgba(8, 17, 28, 0.34)';
-        ctx.fillRect(cx, cy, cellSize, cellSize);
-
-        // Room facility sprite + crisp micro-label
-        const vis = ROOM_VISUALS[cell.type];
-        const spKey = vis ? vis.sprite : (cell.type === 'cannon' ? 'cannon_side' : (cell.type === 'pump' ? 'device_pump' : (cell.type === 'engine' ? 'device_helm' : 'prop_crate_wood')));
-        drawSprite(ctx, spKey, cx + cellSize * 0.2, cy + cellSize * 0.12, cellSize * 0.6, cellSize * 0.6, isEnemy);
-        if (cellSize >= 46) {
-          const shortLbl = vis ? vis.label : (cell.partTag === 'WATERLINE_HULL' ? '水线壳' : (cell.partTag === 'CANNON_BAY' ? '火炮舱' : (cell.partTag === 'ENGINE_SAIL' ? '引擎舱' : '物资舱')));
-          ctx.fillStyle = 'rgba(241, 245, 249, 0.88)';
-          ctx.font = 'bold 10px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(shortLbl, cx + cellSize * 0.5, cy + cellSize - 5);
-        }
-
-        // Live BFS Water Level inside compartment!
-        if (cell.waterLevel > 0.01) {
-          const wh = clamp(cell.waterLevel, 0, 1) * (cellSize - 4);
-          ctx.fillStyle = 'rgba(14, 165, 233, 0.62)';
-          ctx.fillRect(cx + 2, cy + cellSize - 2 - wh, cellSize - 4, wh);
-          ctx.fillStyle = 'rgba(125, 211, 252, 0.85)';
-          ctx.fillRect(cx + 2, cy + cellSize - 2 - wh, cellSize - 4, 2);
+        if (state.pirateChaser.active) {
+          const ch = state.pirateChaser;
+          const relSpeed = sk.steering && dx > 0 ? 115 : 185;
+          ch.x += relSpeed * dt;
+          if (ch.x >= sk.x - 250) {
+            ch.active = false;
+            state.flags.pirateWarningActive = false;
+            if (sk.fromMothership) {
+              consumeItemFromSlots(state.skiffCargoSlots, 'scrap', 1);
+              startDialogue([{ speaker: '小汐', bust: 1, text: '小艇航速只有7节被追上了！丢了1块废钢脱身，先回双人工作船！', onFinish: () => jumpToChapter('mothership') }]);
+            } else {
+              startDialogue([
+                { speaker: '独眼海盗炮长', bust: 8, text: '哈哈哈，7节的小铝盆还想跑赢老子15节的双烟囱铁甲炮艇？钩索锁船，把这丫头押进底舱！' },
+                {
+                  speaker: '小汐', bust: 1,
+                  text: '（船速差了一倍甩不掉……先冷静，看看他们底舱什么情况！）',
+                  onFinish: () => playTransitionCurtain('锈钩帮铁甲炮艇收紧抓钩，将小汐押入四面封闭的钢铁底舱……', 950, () => jumpToChapter('seg3_pirate'))
+                }
+              ]);
+            }
+          }
         }
 
-        // Breach marker
-        if (cell.breach > 0.05) {
-          drawSprite(ctx, 'hull_breach_tile', cx + 4, cy + cellSize - 22, 18, 18);
-        }
+        state.cameraX += (Math.max(0, Math.min(4640 - 960, sk.x - 420)) - state.cameraX) * Math.min(1, dt * 7);
+        document.getElementById('contextStatusHint').textContent = sk.steering
+          ? '1-2A 五层海面掌舵航行（浮物前置不遮挡）'
+          : '1-2A 小船工位甲板（箱桶按E弹出饥荒式原位储物格）';
+        return;
+      }
 
-        // Fire animation
-        if (cell.fire > 0.05) {
-          const fSp = Math.floor(STATE.animTime * 8) % 2 === 0 ? 'vfx_fire_1' : 'vfx_fire_2';
-          drawSprite(ctx, fSp, cx + cellSize * 0.3, cy + cellSize * 0.2, 22, 28);
-        }
-
-        // Cell frame & HP bar
-        const targeted = isEnemy && STATE.battleCtrl && STATE.battleCtrl.selectedTargetPart === cell.partTag;
-        ctx.strokeStyle = targeted ? '#fbbf24' : (cell.breach > 0.05 ? '#ef4444' : '#64748b');
-        ctx.lineWidth = targeted ? 2.5 : 1.5;
-        ctx.strokeRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
-
-        if (cell.hp < cell.maxHp) {
-          const hpRatio = clamp(cell.hp / Math.max(1, cell.maxHp), 0, 1);
-          ctx.fillStyle = '#0f172a';
-          ctx.fillRect(cx + 4, cy + 3, cellSize - 8, 4);
-          ctx.fillStyle = hpRatio < 0.35 ? '#ef4444' : '#22c55e';
-          ctx.fillRect(cx + 4, cy + 3, (cellSize - 8) * hpRatio, 4);
+      const ladders = [
+        { x: 2810, yTop: ATOLL_T2_Y, yBot: ATOLL_T1_Y },
+        { x: 3560, yTop: ATOLL_T3_Y, yBot: ATOLL_T2_Y }
+      ];
+      let activeLad = null;
+      for (const ld of ladders) {
+        if (Math.abs(p.x - ld.x) <= 26 && p.y >= ld.yTop - 6 && p.y <= ld.yBot + 6) {
+          activeLad = ld; break;
         }
       }
+
+      if (p.mode === 'climb' && p._lad) {
+        const ld = p._lad;
+        p.moving = dy !== 0;
+        if (dy !== 0) {
+          p.y += dy * CLIMB_SPEED * dt;
+          p.climbDist += Math.abs(dy * CLIMB_SPEED * dt);
+          const ci = Math.floor(p.climbDist / CLIMB_STRIDE_PX) % 4;
+          if (ci !== prevClimbIdx && ci % 2 === 0) Sound.climb();
+          prevClimbIdx = ci;
+        }
+        p.x = ld.x;
+        if (p.y <= ld.yTop) { p.y = ld.yTop; p.mode = 'ground'; p._lad = null; }
+        else if (p.y >= ld.yBot) { p.y = ld.yBot; p.mode = 'ground'; p._lad = null; }
+      } else {
+        p.mode = 'ground';
+        if (activeLad && dy !== 0) {
+          if ((dy < 0 && p.y > activeLad.yTop + 3) || (dy > 0 && p.y < activeLad.yBot - 3)) {
+            p.mode = 'climb'; p._lad = activeLad; p.x = activeLad.x;
+          }
+        }
+        if (p.mode === 'ground') {
+          p.moving = dx !== 0;
+          if (dx !== 0) {
+            p.face = dx > 0 ? 1 : -1;
+            let nx = p.x + dx * WALK_SPEED * dt;
+            if (Math.abs(p.y - ATOLL_T3_Y) < 8) nx = Math.max(3500, Math.min(4140, nx));
+            else if (Math.abs(p.y - ATOLL_T2_Y) < 8) nx = Math.max(2770, Math.min(4240, nx));
+            else nx = Math.max(2100, Math.min(2850, nx));
+            const dlt = Math.abs(nx - p.x);
+            p.x = nx;
+            p.walkDist += dlt;
+            const fi = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+            if (dlt > 0.05 && fi !== prevFootIdx && (fi === 1 || fi === 5)) Sound.step();
+            prevFootIdx = fi;
+          }
+        }
+      }
+
+      const isT1 = Math.abs(p.y - ATOLL_T1_Y) < 12;
+      const isT2 = Math.abs(p.y - ATOLL_T2_Y) < 12;
+      const isT3 = Math.abs(p.y - ATOLL_T3_Y) < 12;
+
+      if (isT1 && p.x <= 2155) {
+        state.nearPrompt = {
+          worldX: 2050, worldY: ATOLL_T1_Y - 82, label: '[E] 登工位小船出海',
+          onTrigger: () => {
+            sk.aboard = true; sk.x = 1868; sk.localX = 120; sk.steering = false;
+            p.x = sk.x + sk.localX; Sound.step();
+          }
+        };
+      } else if (isT1 && Math.abs(p.x - 2310) < 50) {
+        state.nearPrompt = {
+          worldX: 2310, worldY: ATOLL_T1_Y - 88, label: '[E] 老船匠鲁伯',
+          onTrigger: () => startDialogue([
+            { speaker: '鲁伯', bust: 4, text: '我留守在底层浮筒船坞替大伙焊船底。二层主街有杂货铺、你的集装箱卧舱和热汤酒馆，顺右边铁梯爬上去就行。' }
+          ])
+        };
+      } else if (isT1 && Math.abs(p.x - 2520) < 52) {
+        state.nearPrompt = {
+          worldX: 2520, worldY: ATOLL_T1_Y - 88, label: '[E] 晒鱼台（海鲈鱼加工咸鱼干）',
+          onTrigger: () => {
+            if (consumeItemFromSlots(state.pocket, 'bass', 1) || consumeItemFromSlots(state.skiffFishSlots, 'bass', 1)) {
+              addItemToSlots(state.pocket, 'jerky', 1);
+              Sound.loot();
+              renderBottomPocketBar();
+              showLootToast('jerky', '+1 (已放入下方随身栏)');
+            } else {
+              startDialogue([{ speaker: '小汐', bust: 0, text: '身上和小船鱼桶里还没有海鲈鱼，钓一条回来就能晒咸鱼干。' }]);
+            }
+          }
+        };
+      } else if (isT1 && Math.abs(p.x - 2700) < 48) {
+        state.nearPrompt = {
+          worldX: 2700, worldY: ATOLL_T1_Y - 88, label: '[E] 环礁悬赏布告栏',
+          onTrigger: () => startDialogue([
+            { speaker: '', bust: -1, text: '【锈锚环礁布告】二层杂货铺长期收购鲜鱼与旧世残件；三层露台设有公共太阳能蒸馏器。' }
+          ])
+        };
+      } else if (isT2 && Math.abs(p.x - 2975) < 68) {
+        state.nearPrompt = {
+          worldX: 2975, worldY: ATOLL_T2_Y - 88, label: '[E] 杂货铺阿琳（交易渔获与黑泥土）',
+          onTrigger: () => { Sound.talk(); openModal('shop'); }
+        };
+      } else if (isT2 && Math.abs(p.x - 3355) < 66) {
+        state.nearPrompt = {
+          worldX: 3355, worldY: ATOLL_T2_Y - 88, label: '[E] 躺上床铺盖被子睡觉（回满体力）',
+          onTrigger: () => {
+            p.x = 3378;
+            p.moving = false;
+            state.sleepAnim.active = true;
+            state.sleepAnim.timer = 0;
+            state.sleepAnim.fadingTriggered = false;
+            Sound.talk();
+          }
+        };
+      } else if (isT2 && state.flags.drifterSpawned && Math.abs(p.x - 3675) < 56) {
+        state.nearPrompt = {
+          worldX: 3675, worldY: ATOLL_T2_Y - 88, label: '[E] 漂流者阿海（获取外海浮物情报）',
+          onTrigger: () => {
+            state.flags.drifterTalked = true;
+            openSingleCgView(4, () => {
+              startDialogue([
+                { speaker: '漂流者阿海', bust: 7, text: '多亏环礁这碗热鱼汤把我救活了！我漂过来那片西外海刚有两艘武装船干了一架，海面到处漂着无主的物资箱！' },
+                { speaker: '小汐', bust: 0, text: '海战遗留的浮物群？！我现在就下底层西码头开小船出去捞一趟！' }
+              ]);
+            });
+          }
+        };
+      } else if (isT2 && Math.abs(p.x - 3840) < 68) {
+        state.nearPrompt = {
+          worldX: 3840, worldY: ATOLL_T2_Y - 88, label: '[E] 船壳热汤酒馆',
+          onTrigger: () => startDialogue([
+            { speaker: '小汐', bust: 0, text: '正面剖开的旧钢船肚子里炉火正旺，整个锈锚环礁数这儿鱼汤最香。' }
+          ])
+        };
+      } else if (isT3 && Math.abs(p.x - 3720) < 58) {
+        state.nearPrompt = {
+          worldX: 3720, worldY: ATOLL_T3_Y - 78, label: '[E] 三层太阳能蒸馏器（领淡水）',
+          onTrigger: () => {
+            if (addItemToSlots(state.pocket, 'water', 1)) {
+              Sound.loot(); renderBottomPocketBar(); showLootToast('water', '+1 (装入随身栏)');
+            }
+          }
+        };
+      } else if (isT3 && Math.abs(p.x - 3990) < 58) {
+        state.nearPrompt = {
+          worldX: 3990, worldY: ATOLL_T3_Y - 78, label: '[E] 三层珍稀泥土盆栽架',
+          onTrigger: () => startDialogue([
+            { speaker: '小汐', bust: 0, text: '高处日照足、远离咸浪，四盆青菜长得真精神。' }
+          ])
+        };
+      } else if (activeLad && p.mode === 'ground') {
+        const canUp = p.y > activeLad.yTop + 10;
+        const canDn = p.y < activeLad.yBot - 10;
+        state.nearPrompt = {
+          worldX: activeLad.x, worldY: p.y - 86,
+          label: canUp && canDn ? '[W/S] 爬梯上下层' : (canUp ? '[W] 爬铁梯上层' : '[S] 顺铁梯下层')
+        };
+      }
+
+      state.cameraX += (Math.max(0, Math.min(4640 - 960, p.x - 440)) - state.cameraX) * Math.min(1, dt * 7.5);
+      document.getElementById('contextStatusHint').textContent = '1-2B 纯0°零侧面三层立体环礁';
     }
 
-    // Draw Interactive Watertight Bulkhead Doors between compartments (Player Ship)
-    if (!isEnemy) {
-      Object.keys(vessel.bulkheadDoors).forEach((dk) => {
-        const door = vessel.bulkheadDoors[dk];
-        const c1 = vessel.getCell(door.r1, door.c1);
-        const c2 = vessel.getCell(door.r2, door.c2);
-        if (!c1 || !c2 || !c1.exists || !c2.exists) return;
+    // --- ACT 3: CLOSED PIRIG BRIG <-> 100% TILE-ASSEMBLED PIRATE OPEN GUN DECK (Point 2 Fixed!) ---
+    function updateSeg3Pirate(dt, dx, dy) {
+      const p = state.player;
+      state.nearPrompt = null;
+      if (p.actionTimer > 0) p.actionTimer = Math.max(0, p.actionTimer - dt);
 
-        let dx = 0;
-        let dy = 0;
-        let dw = 14;
-        let dh = 24;
-        if (door.orientation === 'H') {
-          dx = startX + door.c2 * cellSize - 7;
-          dy = startY + door.r1 * cellSize + cellSize * 0.28;
-          dw = 14;
-          dh = cellSize * 0.48;
-        } else {
-          dx = startX + door.c1 * cellSize + cellSize * 0.32;
-          dy = startY + door.r2 * cellSize - 6;
-          dw = cellSize * 0.36;
-          dh = 12;
-        }
-
-        ctx.fillStyle = door.isOpen ? 'rgba(34, 197, 94, 0.28)' : 'rgba(239, 68, 68, 0.88)';
-        ctx.strokeStyle = door.isOpen ? '#4ade80' : '#fca5a5';
-        ctx.lineWidth = 1.5;
-        ctx.fillRect(dx, dy, dw, dh);
-        ctx.strokeRect(dx, dy, dw, dh);
-
-        lastRenderedDoors.push({
-          key: dk,
-          vessel: vessel,
-          x: centerX + dx,
-          y: waterY + waveBob + sinkPx + dy,
-          w: dw,
-          h: dh
+      if (state.piratePlane === 'deck') {
+        state.pirateDeckCrew.forEach((pc) => {
+          if (pc.spd > 0) {
+            pc.x += pc.dir * pc.spd * dt;
+            if (pc.x <= pc.minX) { pc.x = pc.minX; pc.dir = 1; }
+            if (pc.x >= pc.maxX) { pc.x = pc.maxX; pc.dir = -1; }
+          }
         });
+        if (!state.flags.enemyPirateBurning) {
+          state.enemySplashTimer -= dt;
+          if (state.enemySplashTimer <= 0) {
+            state.enemySplashTimer = 3.2 + Math.random() * 1.8;
+            state.screenShake = 4.5;
+            Sound.cannon();
+            state.explosions.push({ x: 340 + Math.random() * 420, y: 355, t: 0, maxT: 0.45, isSplash: true });
+          }
+        }
+      }
+
+      if (state.piratePlane === 'brig') {
+        const brigLad = { x: 252, yTop: 205, yBot: 454 };
+        const nearLad = Math.abs(p.x - brigLad.x) <= 28;
+
+        if (p.mode === 'climb') {
+          p.moving = dy !== 0;
+          if (dy !== 0) {
+            p.y += dy * CLIMB_SPEED * dt;
+            p.climbDist += Math.abs(dy * CLIMB_SPEED * dt);
+            const ci = Math.floor(p.climbDist / CLIMB_STRIDE_PX) % 4;
+            if (ci !== prevClimbIdx && ci % 2 === 0) Sound.climb();
+            prevClimbIdx = ci;
+          }
+          p.x = brigLad.x;
+          if (p.y <= brigLad.yTop + 8) {
+            state.piratePlane = 'deck';
+            p.mode = 'ground';
+            p.x = 340;
+            p.y = PIRATE_DECK_Y;
+            state.cameraX = 0;
+            if (state.flags.freedSanqiFromBrig) {
+              state.partner.plane = 'deck';
+              state.partner.x = 340;
+              state.partner.y = PIRATE_DECK_Y + 34;
+              state.partner.mode = 'climb';
+            }
+            Sound.step();
+            return;
+          } else if (p.y >= brigLad.yBot) {
+            p.y = brigLad.yBot; p.mode = 'ground';
+          }
+        } else {
+          if (nearLad && dy < 0 && state.flags.rivalPirateAttacked) {
+            p.mode = 'climb'; p.x = brigLad.x;
+          } else {
+            p.moving = dx !== 0;
+            if (dx !== 0) {
+              p.face = dx > 0 ? 1 : -1;
+              const nx = Math.max(145, Math.min(895, p.x + dx * WALK_SPEED * dt));
+              const dlt = Math.abs(nx - p.x);
+              p.x = nx;
+              p.walkDist += dlt;
+              const fi = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+              if (dlt > 0.05 && fi !== prevFootIdx && (fi === 1 || fi === 5)) Sound.step();
+              prevFootIdx = fi;
+            }
+          }
+        }
+
+        if (state.flags.freedSanqiFromBrig && state.partner.active && state.partner.plane === 'brig') {
+          updateFollowerOnPlane(dt, state.partner, p, 252, 454);
+        }
+
+        if (p.mode === 'ground' && Math.abs(p.x - 735) < 68 && !state.flags.met37InBrig) {
+          state.nearPrompt = {
+            worldX: 768, worldY: 336, label: '[E] 隔着铁笼对话',
+            onTrigger: () => {
+              state.flags.met37InBrig = true;
+              startDialogue([
+                { speaker: '小汐', bust: 0, text: '喂，笼子里穿黄黑工装的小哥，你也是被这艘锈钩帮铁甲船抓上来的？' },
+                { speaker: '实验品37号', bust: 3, text: '我穿背心从岸上基因室跳海，被他们的深海拖网捞了上来。海盗见我懂管路，扔给我这件旧机修服干苦力，干完又锁回笼里。' },
+                {
+                  speaker: '独眼海盗炮长', bust: 8,
+                  text: '（头顶舱盖轰隆巨震！）【黑烟团】的炮艇杀过来黑吃黑了！新抓那丫头，立刻顺左边铁梯爬上露天火炮甲板装弹开炮！',
+                  onFinish: () => {
+                    state.screenShake = 8;
+                    Sound.boom();
+                    state.flags.rivalPirateAttacked = true;
+                  }
+                }
+              ]);
+            }
+          };
+        } else if (p.mode === 'ground' && Math.abs(p.x - 735) < 68 && state.flags.enemyPirateBurning && !state.flags.freedSanqiFromBrig) {
+          state.nearPrompt = {
+            worldX: 768, worldY: 336, label: '[E] 撬开铁笼与脚镣释放37号',
+            onTrigger: () => {
+              state.flags.freedSanqiFromBrig = true;
+              state.partner.x = 745;
+              state.partner.y = 454;
+              state.partner.mode = 'ground';
+              Sound.loot();
+              openSingleCgView(5, () => {
+                startDialogue([
+                  { speaker: '小汐', bust: 0, text: '脚镣撬开了！以后我就叫你【三七】——抄上重管钳，跟紧我爬铁梯回露天甲板夺船！' },
+                  { speaker: '三七', bust: 2, text: '好，三七就三七！我跟着你爬梯上去！' }
+                ]);
+              });
+            }
+          };
+        } else if (nearLad && p.mode === 'ground' && state.flags.rivalPirateAttacked) {
+          state.nearPrompt = {
+            worldX: brigLad.x, worldY: p.y - 88, label: '[W] 爬舱口铁梯上瓦片火炮甲板',
+            onTrigger: () => { p.mode = 'climb'; p.x = brigLad.x; p.y = 430; }
+          };
+        }
+
+        state.cameraX = 0; state.cameraY = 0;
+        document.getElementById('contextStatusHint').textContent = '1-4/1-6 闭合海盗底舱（男主位于铁笼背景层内）';
+        return;
+      }
+
+      // Plane B: 100% TILE-ASSEMBLED FLAT 0° PIRATE OPEN GUN DECK (Walkable x = 285 .. 995, exact flat baseline y = PIRATE_DECK_Y = 366!)
+      p.mode = 'ground';
+      p.y = PIRATE_DECK_Y;
+      p.moving = dx !== 0;
+      if (dx !== 0) {
+        p.face = dx > 0 ? 1 : -1;
+        const nx = Math.max(290, Math.min(990, p.x + dx * WALK_SPEED * dt));
+        const dlt = Math.abs(nx - p.x);
+        p.x = nx;
+        p.walkDist += dlt;
+        const fi = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+        if (dlt > 0.05 && fi !== prevFootIdx && (fi === 1 || fi === 5)) Sound.step();
+        prevFootIdx = fi;
+      }
+
+      if (state.flags.freedSanqiFromBrig && state.partner.active && state.partner.plane === 'deck') {
+        const pt = state.partner;
+        if (pt.mode === 'climb' || pt.y > PIRATE_DECK_Y + 1) {
+          pt.mode = 'climb';
+          pt.x = 340;
+          pt.y -= CLIMB_SPEED * dt;
+          pt.climbDist += CLIMB_SPEED * dt;
+          if (pt.y <= PIRATE_DECK_Y) { pt.y = PIRATE_DECK_Y; pt.mode = 'ground'; }
+        } else {
+          updateFollowerOnPlane(dt, pt, p, 340, PIRATE_DECK_Y);
+        }
+      }
+
+      if (Math.abs(p.x - 340) <= 28 && dy > 0) {
+        state.piratePlane = 'brig';
+        p.x = 252; p.y = 232; p.mode = 'climb';
+        if (state.flags.freedSanqiFromBrig) {
+          state.partner.plane = 'brig';
+          state.partner.x = 252; state.partner.y = 220; state.partner.mode = 'climb';
+        }
+        Sound.climb();
+        return;
+      }
+
+      if (Math.abs(p.x - 565) < 48 && !state.flags.carryingCannonShell && !state.flags.enemyPirateBurning) {
+        state.nearPrompt = {
+          worldX: 565, worldY: PIRATE_DECK_Y - 76, label: '[E] 从弹药架抱起黄铜破甲弹',
+          onTrigger: () => {
+            state.flags.carryingCannonShell = true;
+            Sound.loot();
+            showLootToast('shell', '已抱起 · 快去左侧主炮装填');
+          }
+        };
+      } else if (Math.abs(p.x - 435) < 54 && !state.flags.enemyPirateBurning && !state.cannonFlight.active) {
+        state.nearPrompt = {
+          worldX: 435, worldY: PIRATE_DECK_Y - 82,
+          label: state.flags.carryingCannonShell ? '[E] 装填主炮并瞄准敌舰轮机舱' : '[E] 船首鱼叉主炮（先去右侧弹药架取炮弹）',
+          onTrigger: () => {
+            if (!state.flags.carryingCannonShell) {
+              startDialogue([{ speaker: '小汐', bust: 1, text: '先去右边黄铜弹药架抱一枚破甲弹过来上膛！' }]);
+              return;
+            }
+            state.cannonAim.active = true;
+            state.cannonAim.reticlePhase = 0;
+            renderBottomPocketBar();
+          }
+        };
+      } else if (Math.abs(p.x - 965) < 58 && state.flags.freedSanqiFromBrig) {
+        state.nearPrompt = {
+          worldX: 965, worldY: PIRATE_DECK_Y - 82, label: '[E] 挥刀割断尾缆 · 夺下双人工作船！',
+          onTrigger: () => {
+            Sound.loot();
+            playTransitionCurtain(
+              '小汐挥刀斩断紧绷的船尾系缆，三七推满露天舵杆——\n两人在漫天硝烟中驾着这艘精简的瓦片工作船驶入开阔大海！',
+              1300,
+              () => {
+                jumpToChapter('mothership');
+                startDialogue([
+                  { speaker: '小汐', bust: 0, text: '甩开海盗了！现在主船是【RPG亲自操控模式】——默认操控我用 A/D 走动、W/S 爬舱梯，也可以点左上角两个小头像（或按 Tab）随时切换操控三七！' }
+                ]);
+              }
+            );
+          }
+        };
+      } else if (Math.abs(p.x - 340) <= 28) {
+        state.nearPrompt = {
+          worldX: 340, worldY: PIRATE_DECK_Y - 82, label: '[S / E] 顺舱梯下至封闭底舱',
+          onTrigger: () => {
+            state.piratePlane = 'brig';
+            p.x = 252; p.y = 240; p.mode = 'climb';
+            if (state.flags.freedSanqiFromBrig) {
+              state.partner.plane = 'brig';
+              state.partner.x = 252; state.partner.y = 225; state.partner.mode = 'climb';
+            }
+            Sound.climb();
+          }
+        };
+      }
+
+      state.cameraX += (Math.max(0, Math.min(1260 - 960, p.x - 450)) - state.cameraX) * Math.min(1, dt * 7.5);
+      document.getElementById('contextStatusHint').textContent = '1-5/1-6 瓦片拼装海盗火炮甲板（双脚严丝合缝踩在0°甲板线上）';
+    }
+
+    function updateFollowerOnPlane(dt, pt, leader, ladderX, floorY) {
+      if (leader.mode === 'climb' && leader.y < floorY - 12) {
+        if (Math.abs(pt.x - ladderX) > 5 && pt.mode !== 'climb') {
+          pt.mode = 'ground'; pt.y = floorY; pt.moving = true;
+          pt.face = ladderX > pt.x ? 1 : -1;
+          const step = Math.sign(ladderX - pt.x) * Math.min(Math.abs(ladderX - pt.x), WALK_SPEED * dt);
+          pt.x += step; pt.walkDist += Math.abs(step);
+        } else {
+          pt.mode = 'climb'; pt.x = ladderX;
+          const targetY = Math.min(floorY, leader.y + 42);
+          const dy = targetY - pt.y;
+          if (Math.abs(dy) > 3) {
+            const cstep = Math.sign(dy) * Math.min(Math.abs(dy), CLIMB_SPEED * dt);
+            pt.y += cstep; pt.climbDist += Math.abs(cstep);
+          }
+        }
+        return;
+      }
+      if (pt.y < floorY - 3) {
+        pt.mode = 'climb'; pt.x = ladderX;
+        pt.y = Math.min(floorY, pt.y + CLIMB_SPEED * dt);
+        pt.climbDist += CLIMB_SPEED * dt;
+        return;
+      }
+      pt.mode = 'ground'; pt.y = floorY;
+      const desiredX = leader.x - leader.face * 48;
+      const diff = desiredX - pt.x;
+      if (Math.abs(diff) > 8) {
+        pt.moving = true; pt.face = diff > 0 ? 1 : -1;
+        const step = Math.sign(diff) * Math.min(Math.abs(diff), WALK_SPEED * dt);
+        pt.x += step; pt.walkDist += Math.abs(step);
+      } else {
+        pt.moving = false; pt.face = leader.face;
+      }
+    }
+
+    function fireNavalCannonAtTarget() {
+      if (!state.cannonAim.active) return;
+      state.cannonAim.active = false;
+      state.flags.carryingCannonShell = false;
+      state.screenShake = 7.5;
+      Sound.cannon();
+      renderBottomPocketBar();
+      state.cannonFlight.active = true;
+      state.cannonFlight.t = 0;
+      state.cannonFlight.startX = 415 - state.cameraX;
+      state.cannonFlight.startY = PIRATE_DECK_Y - 46;
+      state.cannonFlight.endX = 725 - state.cameraX * 0.4;
+      state.cannonFlight.endY = 278;
+    }
+
+    // --- POINT 3 & POINT 4: CALIBRATED TILE-ASSEMBLED STARTER BOAT IN DIRECT RPG CONTROL MODE + PARTNER AI! ---
+    function getStarterBoatGeometry() {
+      const sb = state.starterBoat;
+      const cols = sb.hullCols; // 3 (384px cabin) or 4 (512px cabin)
+      const sternW = 164, bowW = 156;
+      const totalW = sternW + cols * 128 + bowW;
+      const x0 = Math.round((960 - totalW) / 2);
+      const cabinX0 = x0 + sternW;
+      const upperDeckY = 258;
+      const lowerFloorY = upperDeckY + 136 - 12; // 382: 124px interior headroom for 72px characters!
+      const ladderX = cabinX0 + 118;
+      const helmX = cabinX0 + cols * 128 - 54;
+      const planterX = cabinX0 + 188;
+      const bunkX = cabinX0 + 16;
+      const distX = cabinX0 + 152;
+      const lockerX = cabinX0 + cols * 128 - 72;
+      return {
+        cols, sternW, bowW, totalW, x0, cabinX0,
+        upperDeckY, lowerFloorY, ladderX,
+        helmX, planterX, bunkX, distX, lockerX,
+        lockerCenterX: lockerX + 26
+      };
+    }
+
+    function updateStarterBoatRpg(dt, dx, dy) {
+      const sb = state.starterBoat;
+      const geo = getStarterBoatGeometry();
+      const p = state.player;
+      const pt = state.partner;
+      state.nearPrompt = null; // Clear stale prompts cleanly!
+
+      // 1) Sea Chart Auto-Sail & Fog Clearing
+      const sailing = sb.targetMapX !== null && sb.targetMapY !== null;
+      sb.scrollOffset += (sailing ? 66 : 14) * dt;
+      if (sailing) {
+        const mdx = sb.targetMapX - sb.mapX;
+        const mdy = sb.targetMapY - sb.mapY;
+        const dist = Math.hypot(mdx, mdy);
+        const mapSpd = 26;
+        if (dist <= mapSpd * dt + 1.5) {
+          sb.mapX = sb.targetMapX; sb.mapY = sb.targetMapY;
+          sb.targetMapX = null; sb.targetMapY = null;
+          sb.exploredPoints.push({ x: sb.mapX, y: sb.mapY, r: 86 });
+          let nearest = SEA_MAP_LANDMARKS[0], bestD = 9999;
+          SEA_MAP_LANDMARKS.forEach((lm) => {
+            const d = Math.hypot(lm.x - sb.mapX, lm.y - sb.mapY);
+            if (d < bestD) { bestD = d; nearest = lm; }
+          });
+          sb.regionThemeKey = nearest.theme;
+          Sound.loot();
+          showLootToast('chart', `已破雾抵达：${sb.targetLabel}`);
+        } else {
+          sb.mapX += (mdx / dist) * mapSpd * dt;
+          sb.mapY += (mdy / dist) * mapSpd * dt;
+          const lastPt = sb.exploredPoints[sb.exploredPoints.length - 1];
+          if (!lastPt || Math.hypot(lastPt.x - sb.mapX, lastPt.y - sb.mapY) > 24) {
+            sb.exploredPoints.push({ x: sb.mapX, y: sb.mapY, r: 74 });
+          }
+        }
+      }
+
+      if (sb.hasPlanterBuilt && sb.potPlanted && sb.potGrowth < 100) {
+        sb.potGrowth = Math.min(100, sb.potGrowth + dt * 6.5);
+      }
+
+      // 2) Active Controlled Hero RPG Movement & Cabin Ladder Climbing!
+      const nearLad = Math.abs(p.x - geo.ladderX) <= 24;
+      if (p.mode === 'climb') {
+        p.moving = dy !== 0;
+        if (dy !== 0) {
+          p.y += dy * CLIMB_SPEED * dt;
+          p.climbDist += Math.abs(dy * CLIMB_SPEED * dt);
+          const ci = Math.floor(p.climbDist / CLIMB_STRIDE_PX) % 4;
+          if (ci !== prevClimbIdx && ci % 2 === 0) Sound.climb();
+          prevClimbIdx = ci;
+        }
+        p.x = geo.ladderX;
+        if (p.y <= geo.upperDeckY) { p.y = geo.upperDeckY; p.mode = 'ground'; }
+        else if (p.y >= geo.lowerFloorY) { p.y = geo.lowerFloorY; p.mode = 'ground'; }
+      } else {
+        if (nearLad && dy !== 0) {
+          if ((dy < 0 && p.y > geo.upperDeckY + 3) || (dy > 0 && p.y < geo.lowerFloorY - 3)) {
+            p.mode = 'climb'; p.x = geo.ladderX;
+          }
+        }
+        if (p.mode === 'ground') {
+          const onUpper = Math.abs(p.y - geo.upperDeckY) < 18;
+          p.y = onUpper ? geo.upperDeckY : geo.lowerFloorY;
+          p.moving = dx !== 0;
+          if (dx !== 0) {
+            p.face = dx > 0 ? 1 : -1;
+            const minX = onUpper ? (geo.cabinX0 - 24) : (geo.cabinX0 + 22);
+            const maxX = onUpper ? (geo.cabinX0 + geo.cols * 128 + 18) : (geo.cabinX0 + geo.cols * 128 - 22);
+            const nx = Math.max(minX, Math.min(maxX, p.x + dx * WALK_SPEED * dt));
+            const dlt = Math.abs(nx - p.x);
+            p.x = nx;
+            p.walkDist += dlt;
+            const fi = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+            if (dlt > 0.05 && fi !== prevFootIdx && (fi === 1 || fi === 5)) Sound.step();
+            prevFootIdx = fi;
+          }
+        }
+      }
+
+      // 3) Non-Controlled Partner Autonomous Crew AI (Strictly clamped inside Cabin/Deck bounds — NEVER outside hull!)
+      const minCabinX = geo.cabinX0 + 26;
+      const maxCabinX = geo.cabinX0 + geo.cols * 128 - 26;
+      pt.x = Math.max(minCabinX, Math.min(maxCabinX, pt.x));
+
+      const aiStations = [
+        { deck: 0, x: geo.helmX - 18, task: '🧭 协助瞭望' },
+        { deck: 0, x: geo.cabinX0 + 44, task: '🌊 巡检吊架' },
+        { deck: 1, x: geo.bunkX + 42, task: '🛏 整理铺位' },
+        { deck: 1, x: geo.distX + 38, task: '💧 照看蒸馏炉' }
+      ];
+      if (pt.wait > 0) {
+        pt.moving = false;
+        pt.wait -= dt;
+        if (pt.wait <= 0) {
+          const pick = aiStations[Math.floor(Math.random() * aiStations.length)];
+          pt.targetDeck = pick.deck;
+          pt.targetX = Math.max(minCabinX, Math.min(maxCabinX, pick.x));
+          pt.nextTask = pick.task;
+        }
+      } else if (pt.deck !== pt.targetDeck || pt.mode === 'climb') {
+        const goalY = pt.targetDeck === 0 ? geo.upperDeckY : geo.lowerFloorY;
+        if (pt.mode !== 'climb' && Math.abs(pt.x - geo.ladderX) > 4) {
+          pt.moving = true;
+          pt.face = geo.ladderX > pt.x ? 1 : -1;
+          const step = Math.sign(geo.ladderX - pt.x) * Math.min(Math.abs(geo.ladderX - pt.x), 56 * dt);
+          pt.x += step; pt.walkDist += Math.abs(step);
+          pt.y = pt.deck === 0 ? geo.upperDeckY : geo.lowerFloorY;
+        } else {
+          pt.mode = 'climb'; pt.moving = true; pt.x = geo.ladderX;
+          const cdy = goalY - pt.y;
+          if (Math.abs(cdy) > 3) {
+            const cstep = Math.sign(cdy) * Math.min(Math.abs(cdy), 60 * dt);
+            pt.y += cstep; pt.climbDist += Math.abs(cstep);
+          } else {
+            pt.y = goalY; pt.deck = pt.targetDeck; pt.mode = 'ground';
+          }
+        }
+      } else {
+        pt.y = pt.deck === 0 ? geo.upperDeckY : geo.lowerFloorY;
+        const diff = pt.targetX - pt.x;
+        if (Math.abs(diff) > 4) {
+          pt.moving = true;
+          pt.face = diff > 0 ? 1 : -1;
+          const step = Math.sign(diff) * Math.min(Math.abs(diff), 54 * dt);
+          pt.x += step; pt.walkDist += Math.abs(step);
+        } else {
+          pt.moving = false;
+          pt.task = pt.nextTask || pt.task;
+          pt.wait = 3.2 + Math.random() * 2.2;
+        }
+      }
+
+      // 4) Tactile RPG Proximity Prompts on the Starter Boat (Zero Cluttering Permanent Labels!)
+      if (p.mode === 'ground') {
+        const onUpper = Math.abs(p.y - geo.upperDeckY) < 14;
+        const scrapTotal = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap');
+        const soilTotal = countItemInSlots(state.pocket, 'soil') + countItemInSlots(state.shipHoldSlots, 'soil');
+
+        if (onUpper && p.x <= geo.cabinX0 + 18) {
+          state.nearPrompt = {
+            worldX: geo.x0 + 115, worldY: geo.upperDeckY - 78, label: '[E] 乘尾吊小船下海探索',
+            onTrigger: () => {
+              Sound.loot();
+              const atAtoll = Math.hypot(sb.mapX - 232, sb.mapY - 238) < 34;
+              if (atAtoll) jumpToChapter('seg2_atoll');
+              else {
+                state.segment = 'seg2_homeland';
+                state.heroId = 'xiaoxi';
+                populateSeaLootAndFish();
+                state.skiff.aboard = true;
+                state.skiff.fromMothership = true;
+                state.skiff.x = 760;
+                state.skiff.localX = -132;
+                state.skiff.steering = true;
+                renderBottomPocketBar();
+              }
+            }
+          };
+        } else if (onUpper && Math.abs(p.x - (geo.helmX - 10)) <= 36) {
+          state.nearPrompt = {
+            worldX: geo.helmX - 10, worldY: geo.upperDeckY - 78, label: '[E] 掌舵打开迷雾海图航行',
+            onTrigger: () => { Sound.talk(); openModal('chart'); }
+          };
+        } else if (onUpper && Math.abs(p.x - (geo.planterX + 18)) <= 36) {
+          const pLbl = !sb.hasPlanterBuilt
+            ? '[E] 搭建甲板育苗盆 (2废钢+1黑泥土)'
+            : (sb.potPlanted ? (sb.potGrowth >= 100 ? '[E] 收获耐盐青菜' : `青菜生长中 ${Math.round(sb.potGrowth)}%`) : '[E] 播撒耐盐菜种');
+          state.nearPrompt = {
+            worldX: geo.planterX + 18, worldY: geo.upperDeckY - 78, label: pLbl,
+            onTrigger: () => {
+              if (!sb.hasPlanterBuilt) {
+                if (scrapTotal >= 2 && soilTotal >= 1) {
+                  consumeFromPocketOrHold('scrap', 2);
+                  consumeFromPocketOrHold('soil', 1);
+                  sb.hasPlanterBuilt = true;
+                  Sound.loot();
+                  showLootToast('soil', '已在甲板搭好育苗铁盆！');
+                } else {
+                  startDialogue([{ speaker: '三七', bust: 2, text: `搭甲板育苗铁盆需要 2块废钢板 + 1罐黑泥土（当前钢:${scrapTotal} 土:${soilTotal}）。` }]);
+                }
+              } else if (sb.potPlanted && sb.potGrowth >= 100) {
+                sb.potPlanted = false; sb.potGrowth = 0;
+                addItemToSlots(state.pocket, 'soup', 1);
+                Sound.loot(); renderBottomPocketBar();
+                showLootToast('soup', '+1 (收获鲜菜熬成热汤)');
+              } else if (!sb.potPlanted) {
+                if (consumeFromPocketOrHold('seeds', 1)) {
+                  sb.potPlanted = true; sb.potGrowth = 18;
+                  Sound.loot(); showLootToast('seeds', '已播撒菜种');
+                } else {
+                  startDialogue([{ speaker: '小汐', bust: 0, text: '需要1包【活性菜种】才能播种。' }]);
+                }
+              }
+            }
+          };
+        } else if (onUpper && sb.hullCols < 4 && p.x >= geo.cabinX0 + geo.cols * 128 - 16) {
+          state.nearPrompt = {
+            worldX: geo.cabinX0 + geo.cols * 128 + 10, worldY: geo.upperDeckY - 78, label: `[E] 消耗6废钢扩建1节瓦片船舱`,
+            onTrigger: () => {
+              if (scrapTotal >= 6) {
+                consumeFromPocketOrHold('scrap', 6);
+                sb.hullCols = 4;
+                Sound.loot();
+                showLootToast('scrap', '已用0°钢瓦扩建第4节船舱！');
+              } else {
+                startDialogue([{ speaker: '三七', bust: 2, text: `扩建1节128px钢瓦船舱需 6块废钢板（当前持有 ${scrapTotal} 块）。` }]);
+              }
+            }
+          };
+        } else if (!onUpper && Math.abs(p.x - (geo.bunkX + 44)) <= 42) {
+          state.nearPrompt = {
+            worldX: geo.bunkX + 44, worldY: geo.lowerFloorY - 78, label: '[E] 在双人铺小憩恢复满体力',
+            onTrigger: () => {
+              playTransitionCurtain('伴随着引擎与海浪的低鸣，在底舱铁铺上安稳睡了一觉……', 850, () => {
+                state.stamina = state.maxStamina;
+                state.hp = state.maxHp;
+                state.clockMinutes += 360;
+                Sound.loot();
+                showLootToast('water', '体力已完全恢复！');
+              });
+            }
+          };
+        } else if (!onUpper && Math.abs(p.x - (geo.distX + 42)) <= 42) {
+          state.nearPrompt = {
+            worldX: geo.distX + 42, worldY: geo.lowerFloorY - 78, label: '[E] 蒸馏炉灶（取淡水 / 鲜鱼熬热汤）',
+            onTrigger: () => {
+              if (consumeFromPocketOrHold('bass', 1) || consumeFromPocketOrHold('snapper', 1)) {
+                addItemToSlots(state.pocket, 'soup', 1);
+                Sound.loot(); renderBottomPocketBar();
+                showLootToast('soup', '+1 (鲜鱼热汤装入随身栏)');
+              } else {
+                addItemToSlots(state.pocket, 'water', 1);
+                Sound.loot(); renderBottomPocketBar();
+                showLootToast('water', '+1 (蒸馏淡水装入随身栏)');
+              }
+            }
+          };
+        } else if (!onUpper && Math.abs(p.x - geo.lockerCenterX) <= 38) {
+          state.nearPrompt = {
+            worldX: geo.lockerCenterX, worldY: geo.lowerFloorY - 78, label: '[E] 打开舱内铁柜（原位储物格）',
+            onTrigger: () => {
+              state.activeSpatialContainer === 'ship_locker' ? closeSpatialContainer() : openSpatialContainer('ship_locker');
+            }
+          };
+        } else if (nearLad) {
+          state.nearPrompt = {
+            worldX: geo.ladderX, worldY: p.y - 78,
+            label: onUpper ? '[S] 顺舱梯下至底舱' : '[W] 爬舱梯上露天甲板'
+          };
+        }
+      }
+
+      document.getElementById('contextStatusHint').textContent =
+        `双人起始船 RPG操控中：${state.heroId === 'xiaoxi' ? '小汐' : '三七'}（点左上双头像或按Tab切换角色）`;
+    }
+
+    // ============================================================================
+    // 12. SCENE RENDERERS
+    // ============================================================================
+    function drawHeroSprite(sheetImg, frameIdx, screenX, footY, faceDir = 1, scale = 1, isClimb = false, breathPhase = 0, isIdle = false) {
+      if (!sheetImg) return;
+      let useFrame = frameIdx;
+      if (isIdle && !isClimb) {
+        const wave = Math.sin(state.time * 2.8 + breathPhase);
+        useFrame = wave > 0.25 ? 9 : 8; // Frame 9 has flat-planted feet + 1px chest breath!
+      }
+      const cw = 64, ch = 96, anchor = 92;
+      const dw = Math.round(cw * scale);
+      const dh = Math.round(ch * scale);
+      if (!isClimb) {
+        ctx.fillStyle = 'rgba(4, 9, 15, 0.38)';
+        ctx.fillRect(Math.round(screenX - 12 * scale), Math.round(footY - 2), Math.round(24 * scale), 3);
+      }
+      ctx.save();
+      ctx.translate(Math.round(screenX), Math.round(footY));
+      if (!isClimb && faceDir < 0) ctx.scale(-1, 1);
+      ctx.drawImage(sheetImg, useFrame * cw, 0, cw, ch, -Math.round(dw / 2), -Math.round(anchor * scale), dw, dh);
+      ctx.restore();
+    }
+
+    function drawNpcWithBreath(npcCol, screenX, footY, faceDir = 1, scale = 1, breathPhase = 1.2) {
+      if (!IMAGES.npcs) return;
+      const wave = Math.sin(state.time * 2.6 + breathPhase);
+      const breathScaleY = 1 + wave * 0.015;
+      const dw = Math.round(80 * scale);
+      const dh = Math.round(96 * scale * breathScaleY);
+      ctx.fillStyle = 'rgba(4, 9, 15, 0.38)';
+      ctx.fillRect(Math.round(screenX - 13 * scale), Math.round(footY - 2), Math.round(26 * scale), 3);
+      ctx.save();
+      ctx.translate(Math.round(screenX), Math.round(footY));
+      if (faceDir < 0) ctx.scale(-1, 1);
+      ctx.drawImage(IMAGES.npcs, npcCol * 80, 0, 80, 96, -Math.round(dw / 2), -Math.round(92 * scale * breathScaleY), dw, dh);
+      ctx.restore();
+    }
+
+    function drawRegionalBackdropAndSea(scrollX, themeKey) {
+      const th = REGION_THEMES[themeKey] || REGION_THEMES.shallows;
+      const w = WEATHERS[state.weatherIdx];
+      const horizonY = Math.round(330 - state.cameraY);
+
+      const skyG = ctx.createLinearGradient(0, 0, 0, Math.max(20, horizonY));
+      skyG.addColorStop(0, th.skyTop);
+      skyG.addColorStop(1, th.skyBot);
+      ctx.fillStyle = skyG;
+      ctx.fillRect(0, 0, 960, Math.max(0, horizonY + 4));
+
+      if (horizonY > -30) {
+        if (th.landmark === 'sunken_viaduct') {
+          if (IMAGES.parallaxRuins) {
+            const pw = 480, ph = 163;
+            const off = -Math.floor((scrollX * 0.16) % pw);
+            ctx.globalAlpha = 0.72;
+            for (let x = off - pw; x < 960 + pw; x += pw) ctx.drawImage(IMAGES.parallaxRuins, x, horizonY - ph + 4, pw, ph);
+            ctx.globalAlpha = 1;
+          }
+          ctx.fillStyle = '#244156';
+          for (let bx = -Math.floor((scrollX * 0.26) % 340); bx < 1020; bx += 340) {
+            ctx.fillRect(bx, horizonY - 46, 175, 10);
+            ctx.fillRect(bx + 18, horizonY - 36, 16, 38);
+            ctx.fillRect(bx + 130, horizonY - 36, 16, 38);
+          }
+        } else if (th.landmark === 'harbor_cranes') {
+          if (IMAGES.parallaxAtoll) {
+            const pw = 480, ph = 172;
+            const off = -Math.floor((scrollX * 0.25) % pw);
+            ctx.globalAlpha = 0.9;
+            for (let x = off - pw; x < 960 + pw; x += pw) ctx.drawImage(IMAGES.parallaxAtoll, x, horizonY - ph + 4, pw, ph);
+            ctx.globalAlpha = 1;
+          }
+          const cOff = -Math.floor((scrollX * 0.14) % 520);
+          for (let cx = cOff; cx < 1050; cx += 520) {
+            ctx.fillStyle = '#2d3b49';
+            ctx.fillRect(cx + 70, horizonY - 118, 12, 118);
+            ctx.beginPath();
+            ctx.moveTo(cx + 76, horizonY - 112); ctx.lineTo(cx + 158, horizonY - 152);
+            ctx.lineTo(cx + 162, horizonY - 146); ctx.lineTo(cx + 76, horizonY - 102);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.72)';
+            ctx.fillRect(cx + 52, horizonY - 34, 4, 4);
+            ctx.fillRect(cx + 88, horizonY - 48, 4, 4);
+          }
+        } else if (th.landmark === 'oil_rigs') {
+          const rOff = -Math.floor((scrollX * 0.18) % 460);
+          for (let rx = rOff; rx < 1040; rx += 460) {
+            ctx.fillStyle = '#2b2429';
+            ctx.fillRect(rx + 80, horizonY - 64, 88, 12);
+            ctx.fillRect(rx + 95, horizonY - 52, 10, 52);
+            ctx.fillRect(rx + 148, horizonY - 52, 10, 52);
+            ctx.beginPath();
+            ctx.moveTo(rx + 108, horizonY - 64); ctx.lineTo(rx + 124, horizonY - 126); ctx.lineTo(rx + 140, horizonY - 64);
+            ctx.fill();
+          }
+        } else if (th.landmark === 'cliff_wall') {
+          ctx.fillStyle = '#131f2d';
+          ctx.beginPath();
+          ctx.moveTo(460, horizonY); ctx.lineTo(590, horizonY - 135); ctx.lineTo(725, horizonY - 165); ctx.lineTo(880, horizonY - 95); ctx.lineTo(960, horizonY);
+          ctx.fill();
+        }
+      }
+
+      if (horizonY < 540) {
+        const y0 = Math.max(0, horizonY);
+        const seaG = ctx.createLinearGradient(0, horizonY, 0, 540);
+        seaG.addColorStop(0, th.farSea);
+        seaG.addColorStop(0.42, th.midSea);
+        seaG.addColorStop(1, th.nearSea);
+        ctx.fillStyle = seaG;
+        ctx.fillRect(0, y0, 960, 540 - y0);
+
+        ctx.fillStyle = th.foam;
+        for (let wx = 0; wx < 960; wx += 28) {
+          const wy1 = Math.round(SEA_UPPER_Y - state.cameraY + Math.sin(state.time * 2.0 + (wx + scrollX * 0.5) * 0.05) * 1.2);
+          if (wy1 > 0 && wy1 < 540) ctx.fillRect(wx, wy1, 9, 1);
+          const wy2 = Math.round(SEA_MAIN_Y - state.cameraY + Math.sin(state.time * 2.9 + (wx + scrollX) * 0.04) * w.waveAmp * 0.45);
+          if (wy2 > 0 && wy2 < 540) ctx.fillRect(wx, wy2, 13, 2);
+        }
+      }
+    }
+
+    // --- RENDER ACT 1-1A: INDOOR PIXEL BIO-LAB + EXTERIOR CONCRETE BUNKER FACADE + ROCKY CLIFF + PARABOLIC DIVE ---
+    function renderSeg1Lab() {
+      drawRegionalBackdropAndSea(state.cameraX, 'cliff_storm');
+
+      // Sculpted Coastal Granite Headland Rock Cliff Mass (x = 0 .. 1485, y = LAB_1F_Y .. 540, with crashing white surf at y=504!)
+      const cliffRight = Math.round(1476 - state.cameraX);
+      ctx.fillStyle = '#1a232d';
+      ctx.beginPath();
+      ctx.moveTo(Math.round(-state.cameraX), LAB_1F_Y + 18);
+      ctx.lineTo(cliffRight, LAB_1F_Y + 18);
+      ctx.lineTo(cliffRight - 22, 488);
+      ctx.lineTo(cliffRight + 10, 515);
+      ctx.lineTo(cliffRight - 18, 540);
+      ctx.lineTo(Math.round(-state.cameraX), 540);
+      ctx.closePath();
+      ctx.fill();
+
+      // Layered granite rock strata details on cliff face (no flat black rectangle!)
+      ctx.fillStyle = '#25313e';
+      for (let rx = 1040; rx < 1450; rx += 86) {
+        const sx = Math.round(rx - state.cameraX);
+        ctx.fillRect(sx, LAB_1F_Y + 26, 56, 14);
+        ctx.fillRect(sx + 14, LAB_1F_Y + 52, 48, 16);
+      }
+
+      // Clean Steel-Concrete Floor Slab inside Lab (0..1120) & Rugged Granite Cliff Top (1120..1475)
+      if (IMAGES.tileConcrete) {
+        for (let tx = 0; tx < 1344; tx += 192) {
+          ctx.drawImage(IMAGES.tileConcrete, 0, 0, 192, 26, Math.round(tx - state.cameraX), LAB_1F_Y, 192, 24);
+        }
+        ctx.drawImage(IMAGES.tileConcrete, 0, 0, 135, 26, Math.round(1344 - state.cameraX), LAB_1F_Y, 135, 24);
+      }
+
+      // Crashing white ocean surf at base of coastal cliff (x = 1435 .. 1760, y = 504)
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
+      for (let wi = 0; wi < 9; wi++) {
+        const fx = Math.round(1445 + wi * 32 - state.cameraX + Math.sin(state.time * 5 + wi) * 6);
+        ctx.fillRect(fx, 504 + (wi % 2) * 3, 18, 3);
+      }
+
+      // Tapered Exterior Reinforced-Concrete Facility Outer Wall & Sloped Storm Buttress (x = 1085 .. 1255) eliminating vertical cut!
+      {
+        const bx = Math.round(1100 - state.cameraX);
+        ctx.fillStyle = '#1e2630';
+        ctx.beginPath();
+        ctx.moveTo(bx, 0);
+        ctx.lineTo(bx + 54, 0);
+        ctx.lineTo(bx + 132, LAB_1F_Y - 152);
+        ctx.lineTo(bx + 132, LAB_1F_Y);
+        ctx.lineTo(bx, LAB_1F_Y);
+        ctx.closePath();
+        ctx.fill();
+        // Sloped concrete parapet cap & rusted expansion joints
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(bx + 52, 0);
+        ctx.lineTo(bx + 130, LAB_1F_Y - 152);
+        ctx.stroke();
+        ctx.fillStyle = '#141a22';
+        for (let jy = 48; jy < LAB_1F_Y - 155; jy += 56) {
+          ctx.fillRect(bx + 6, jy, 44 + Math.floor(jy * 0.22), 3);
+        }
+      }
+
+      // True Pixel-Grid Indoor Bio-Lab Backdrop (x = 0 .. 1122)
+      if (IMAGES.bgOnshoreLab) {
+        ctx.drawImage(IMAGES.bgOnshoreLab, Math.round(-state.cameraX), LAB_1F_Y - 486, 1122, 490);
+      }
+      // Vertical Concrete Partition Pillar sealing the Indoor/Outdoor Doorway Threshold at x = 1112
+      ctx.fillStyle = '#26303c';
+      ctx.fillRect(Math.round(1112 - state.cameraX), 0, 18, LAB_1F_Y - 148);
+      ctx.fillStyle = '#151c24';
+      ctx.fillRect(Math.round(1128 - state.cameraX), 0, 3, LAB_1F_Y - 148);
+
+      // Seamless Exterior Concrete Bunker Blast-Door Facade bridging Lab Right Edge onto the Cliff (x = 1035 .. 1315)!
+      if (IMAGES.labBunkerExt) {
+        ctx.drawImage(IMAGES.labBunkerExt, Math.round(1038 - state.cameraX), LAB_1F_Y - 166, 296, 168);
+      }
+
+      // 2F Steel Maintenance Catwalk (x = 176 .. 884) + BOTH Left (432) & Right (856) Vertical Iron Ladders!
+      if (IMAGES.tileCatwalk) {
+        for (let tx = 176; tx < 880; tx += 176) {
+          ctx.drawImage(IMAGES.tileCatwalk, Math.round(tx - state.cameraX), LAB_2F_Y - 44, 176, 68);
+        }
+      }
+      if (IMAGES.tileLadder) {
+        ctx.drawImage(IMAGES.tileLadder, Math.round(432 - 20 - state.cameraX), LAB_2F_Y - 6, 40, LAB_1F_Y - LAB_2F_Y + 8);
+        ctx.drawImage(IMAGES.tileLadder, Math.round(856 - 20 - state.cameraX), LAB_2F_Y - 6, 40, LAB_1F_Y - LAB_2F_Y + 8);
+      }
+
+      // 2F Red Emergency Lever (x = 660) & Right Blast Door Laser Bolt (x = 1044)
+      const levX = Math.round(650 - state.cameraX), levY = LAB_2F_Y - 52;
+      ctx.fillStyle = '#27313d';
+      ctx.fillRect(levX, levY, 22, 30);
+      ctx.fillStyle = state.flags.labDoorUnlocked ? '#22c55e' : '#ef4444';
+      ctx.fillRect(levX + 7, levY + (state.flags.labDoorUnlocked ? 16 : 5), 8, 9);
+      if (!state.flags.labDoorUnlocked) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.76)';
+        ctx.fillRect(Math.round(1044 - state.cameraX), LAB_1F_Y - 130, 7, 130);
+      }
+
+      // 1F Electrified Green Nutrient Spill (x = 520 .. 775)
+      const pudX = Math.round(520 - state.cameraX), pudY = LAB_1F_Y - 4;
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.58)';
+      ctx.fillRect(pudX, pudY, 255, 5);
+      if (Math.floor(state.time * 12) % 2 === 0) {
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(pudX + 28, pudY); ctx.lineTo(pudX + 52, pudY - 15); ctx.lineTo(pudX + 78, pudY - 2);
+        ctx.moveTo(pudX + 165, pudY); ctx.lineTo(pudX + 192, pudY - 17); ctx.lineTo(pudX + 215, pudY - 2);
+        ctx.stroke();
+      }
+
+      // Draw 37号 (Flat-footed idle, walking, 4-frame pure back-view climbing, or parabolic cliff-dive leap!)
+      const p = state.player;
+      if (p.mode === 'cliff_jump') {
+        if (p.vy > -40 && IMAGES.sanqiTankSwim) {
+          ctx.save();
+          ctx.translate(Math.round(p.x - state.cameraX), Math.round(p.y - 24));
+          ctx.rotate(0.45);
+          ctx.drawImage(IMAGES.sanqiTankSwim, 0, 0, 96, 96, -48, -48, 96, 96);
+          ctx.restore();
+        } else {
+          drawHeroSprite(IMAGES.sanqiTanktop, 0, p.x - state.cameraX, p.y, 1, 1, false);
+        }
+      } else {
+        const isClimb = p.mode === 'climb';
+        let f = 8;
+        if (isClimb) f = 10 + (Math.floor(p.climbDist / CLIMB_STRIDE_PX) % 4);
+        else if (p.actionTimer > 0) f = p.actionFrame;
+        else if (p.moving) f = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+        drawHeroSprite(IMAGES.sanqiTanktop, f, p.x - state.cameraX, p.y, p.face, 1, isClimb, 0.3, !p.moving && p.actionTimer <= 0);
+      }
+
+      // Cliff-dive water splash droplets
+      state.diveParticles.forEach((pt) => {
+        ctx.fillStyle = `rgba(224, 242, 254, ${pt.alpha})`;
+        ctx.fillRect(Math.round(pt.x - state.cameraX), Math.round(pt.y), Math.round(pt.r), Math.round(pt.r));
       });
     }
 
-    // Draw animated Pixel Crew inside compartments!
-    const frameIdx = Math.floor(STATE.animTime * 4) % 2;
-    vessel.crew.forEach((cr) => {
-      const cPair = CREW_SPRITE_MAP[cr.id] || ['crew_captain_1', 'crew_captain_2'];
-      const sp = cPair[frameIdx];
-      const px = startX + (cr.posCol + 0.22) * cellSize;
-      const py = startY + (cr.posRow + 0.28) * cellSize;
-      drawSprite(ctx, sp, px, py, cellSize * 0.56, cellSize * 0.56);
-    });
+    // --- RENDER ACT 1-1B: BENCHMARKED TO DAVE THE DIVER UNDERWATER CANYON ---
+    function renderSeg1Dive() {
+      const cx = state.cameraX, cy = state.cameraY;
+      const surfY = Math.round(108 - cy);
 
-    ctx.restore();
-  }
+      // 1) Stormy Night Sky Strip Above Water Surface (y < surfY)
+      if (surfY > 0) {
+        const sg = ctx.createLinearGradient(0, 0, 0, surfY);
+        sg.addColorStop(0, '#0a121c');
+        sg.addColorStop(1, '#1c3147');
+        ctx.fillStyle = sg;
+        ctx.fillRect(0, 0, 960, surfY);
+      }
 
-  function renderFrame() {
-    const canvas = document.getElementById('game-canvas');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.imageSmoothingEnabled = false;
+      // 2) Stratified Dave-the-Diver Underwater Depth Gradient (Photic Cyan-Blue -> Cobalt Twilight -> Indigo Trench)
+      const ug = ctx.createLinearGradient(0, Math.max(0, surfY), 0, 540);
+      ug.addColorStop(0, '#135374');
+      ug.addColorStop(0.35, '#0e3b5c');
+      ug.addColorStop(0.75, '#09243f');
+      ug.addColorStop(1, '#051324');
+      ctx.fillStyle = ug;
+      ctx.fillRect(0, Math.max(0, surfY), 960, 540 - Math.max(0, surfY));
 
-    lastRenderedDoors = [];
-    lastRenderedEnemyCells = [];
-    lastRenderedPlayerCells = [];
+      // Diagonal Underwater Caustic Light Shafts filtering down from surface waves!
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.05)';
+      for (let i = 0; i < 6; i++) {
+        const rayX = ((i * 230 - cx * 0.35) % 1150 + 1150) % 1150 - 120;
+        ctx.beginPath();
+        ctx.moveTo(rayX, Math.max(0, surfY));
+        ctx.lineTo(rayX + 64, Math.max(0, surfY));
+        ctx.lineTo(rayX - 35, 540);
+        ctx.lineTo(rayX - 115, 540);
+        ctx.closePath();
+        ctx.fill();
+      }
 
-    const zone = getZoneAt(STATE.worldX);
-
-    // ==================== DIVE MODE RENDERING ====================
-    if (STATE.mode === 'DIVE' && STATE.diveCtrl) {
-      const d = STATE.diveCtrl;
-      const scale = 3.4; // 1 meter = 3.4 px
-      const camX = d.x;
-      const camY = Math.max(25, d.y);
-
-      // Depth-driven ocean gradient
-      const depthRatio = clamp(d.y / 330, 0, 1);
-      const rTop = Math.round(14 * (1 - depthRatio));
-      const gTop = Math.round(115 * (1 - depthRatio * 0.88));
-      const bTop = Math.round(168 * (1 - depthRatio * 0.78));
-      const grad = ctx.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0, `rgb(${rTop},${gTop},${bTop})`);
-      grad.addColorStop(1, `rgb(3,${Math.max(6, Math.round(28 * (1 - depthRatio)))},${Math.max(14, Math.round(54 * (1 - depthRatio)))})`);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W, H);
-
-      // Sunrays in euphotic band
-      if (d.y < 110) {
+      // Background Sunken City Ruins Silhouettes in Deep Midground (0.4x parallax)
+      if (IMAGES.parallaxRuins) {
         ctx.save();
-        ctx.globalAlpha = clamp(1 - d.y / 110, 0, 0.45);
-        drawSprite(ctx, 'bg_underwater_sunrays', 0, 0, W, H * 0.7);
+        ctx.globalAlpha = 0.28;
+        const pw = 480, ph = 163;
+        const off = -Math.floor((cx * 0.32) % pw);
+        for (let x = off - pw; x < 960 + pw; x += pw) {
+          ctx.drawImage(IMAGES.parallaxRuins, x, Math.round(510 - cy * 0.5 - ph), pw, ph);
+        }
         ctx.restore();
       }
 
-      // Parallax reef & sunken ruins silhouettes
-      ctx.save();
-      ctx.globalAlpha = 0.35;
-      const paraOffset = -((camX * 1.2) % 480);
-      for (let sx = paraOffset - 480; sx < W + 480; sx += 480) {
-        drawSprite(ctx, 'bg_underwater_reef_parallax', sx, H - 240, 480, 240);
-      }
-      ctx.restore();
+      // 3) PHYSICAL ARMED PATROL BOATS ON WATER SURFACE + PIVOTING UNDER-HULL SEARCHLIGHT CONES!
+      PATROL_BOATS.forEach((pb) => {
+        const worldBoatX = pb.baseX + Math.sin(state.time * pb.spd + pb.phase) * pb.amp;
+        const bob = Math.sin(state.time * 2.4 + pb.phase) * 2.5;
+        const bx = Math.round(worldBoatX - cx);
+        const by = Math.round(108 - 88 + bob - cy); // Entire patrol boat sits cleanly in y=20..141 on wave line y=108!
 
-      const toScreenX = (wx) => W * 0.5 + (wx - camX) * scale;
-      const toScreenY = (wy) => H * 0.48 + (wy - camY) * scale;
+        // Pivoting volumetric searchlight cone originating strictly from the boat's physical under-bow searchlight lens!
+        const lensX = bx - 54;
+        const lensY = by + 105;
+        const angle = Math.sin(state.time * 1.45 + pb.phase) * 0.36;
+        const beamLen = 520;
+        const endCenterX = lensX + Math.tan(angle) * beamLen;
 
-      // Surface wave line & Mother Ship hull silhouette above
-      const surfY = toScreenY(0);
-      if (surfY > -120) {
-        ctx.fillStyle = 'rgba(186, 230, 253, 0.25)';
-        ctx.fillRect(0, 0, W, Math.max(0, surfY));
-        drawSprite(ctx, 'ship_main_side', toScreenX(d.shipX) - 95, surfY - 68, 190, 96);
-      }
-
-      // Depth Band horizontal guide markers
-      [60, 160, 270].forEach((bm, idx) => {
-        const by = toScreenY(bm);
-        if (by > 0 && by < H) {
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-          ctx.setLineDash([6, 6]);
-          ctx.beginPath();
-          ctx.moveTo(0, by);
-          ctx.lineTo(W, by);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
-          ctx.font = '11px sans-serif';
-          const names = ['60m 暮光带分界', '160m 沉城建筑带分界', '270m 深渊禁区分界'];
-          ctx.fillText(names[idx], 14, by - 4);
-        }
-      });
-
-      // Sunken City architectural pillars/ruins in background (160m..340m)
-      for (let rx = Math.floor((camX - 180) / 45) * 45; rx < camX + 180; rx += 45) {
-        const seed = Math.abs(Math.sin(rx * 12.9898));
-        const ry = 175 + seed * 135;
-        const sx = toScreenX(rx);
-        const sy = toScreenY(ry);
-        if (sy > -64 && sy < H + 64) {
-          const tileKey = seed > 0.65 ? 'tile_ruin_statue' : (seed > 0.35 ? 'tile_ruin_window' : 'tile_ruin_pillar_intact');
-          drawSprite(ctx, tileKey, sx - 24, sy - 24, 48, 48);
-          drawSprite(ctx, 'decor_seaweed_green', sx + 16, sy - 10, 28, 38);
-        }
-      }
-
-      // Anchor tether line from mother ship to diver!
-      ctx.strokeStyle = d.anchorTension > 0.8 ? '#ef4444' : 'rgba(226, 232, 240, 0.65)';
-      ctx.lineWidth = d.anchorTension > 0.8 ? 2.5 : 1.5;
-      ctx.beginPath();
-      ctx.moveTo(toScreenX(d.shipX), toScreenY(0));
-      ctx.quadraticCurveTo(
-        toScreenX((d.shipX + d.x) * 0.5),
-        toScreenY(d.y * 0.55 + (1 - d.anchorTension) * 14),
-        toScreenX(d.x),
-        toScreenY(d.y)
-      );
-      ctx.stroke();
-
-      // Salvage Nodes
-      d.salvageNodes.forEach((n) => {
-        if (n.harvested) return;
-        const sx = toScreenX(n.x);
-        const sy = toScreenY(n.y);
-        if (sx < -50 || sx > W + 50 || sy < -50 || sy > H + 50) return;
-
-        // Pulsing beacon ring
-        const pulse = 18 + Math.sin(STATE.animTime * 4 + n.x) * 4;
-        ctx.strokeStyle = n.conditionTier === 'intact' ? 'rgba(251, 191, 36, 0.7)' : 'rgba(56, 189, 248, 0.55)';
-        ctx.lineWidth = 1.5;
+        const bg = ctx.createLinearGradient(lensX, lensY, endCenterX, lensY + beamLen);
+        bg.addColorStop(0, 'rgba(254, 202, 202, 0.48)');
+        bg.addColorStop(0.25, 'rgba(239, 68, 68, 0.26)');
+        bg.addColorStop(1, 'rgba(239, 68, 68, 0.02)');
+        ctx.fillStyle = bg;
         ctx.beginPath();
-        ctx.arc(sx, sy, pulse, 0, Math.PI * 2);
-        ctx.stroke();
-
-        const sp = n.polluted ? 'prop_barrel_oil_polluted' : (n.conditionTier === 'intact' ? 'prop_chest_gold' : (n.conditionTier === 'damaged' ? 'prop_tech_locker_closed' : 'prop_crate_salvage'));
-        drawSprite(ctx, sp, sx - 18, sy - 18, 36, 36);
-
-        if (Math.hypot(n.x - d.x, n.y - d.y) < 22) {
-          ctx.fillStyle = '#fef08a';
-          ctx.font = 'bold 12px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(`[E] 切割 ${n.name} (${n.slots}格)`, sx, sy - 24);
-        }
-      });
-
-      // Ambient non-hostile fish
-      const fishSprites = ['fish_reef_blue', 'fish_kelp_green', 'fish_sun_orange', 'fish_jellyfish'];
-      for (let i = 0; i < 8; i++) {
-        const fx = camX + Math.sin(STATE.animTime * 0.45 + i * 2.1) * 95;
-        const fy = 24 + i * 36;
-        drawSprite(ctx, fishSprites[i % fishSprites.length], toScreenX(fx) - 16, toScreenY(fy) - 12, 32, 22, Math.cos(STATE.animTime * 0.45 + i * 2.1) < 0);
-      }
-
-      // Predators
-      d.predators.forEach((p) => {
-        if (p.y > 1000) return;
-        const sx = toScreenX(p.x);
-        const sy = toScreenY(p.y);
-        const pSp = p.species === 'abyss_angler' ? 'predator_angler_1' : (p.species === 'ruin_crab' ? 'predator_ruin_crab' : 'predator_shark');
-        drawSprite(ctx, pSp, sx - 28, sy - 24, 56, 48, p.vx < 0);
-        if (p.state === 'ALERT_CHASE') {
-          ctx.fillStyle = '#ef4444';
-          ctx.font = 'bold 13px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('❗ 声波惊动追击', sx, sy - 28);
-        }
-      });
-
-      // Harpoons
-      d.harpoons.forEach((h) => {
-        if (!h.active) return;
-        const sx = toScreenX(h.x);
-        const sy = toScreenY(h.y);
-        ctx.strokeStyle = '#7dd3fc';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(sx - h.vx * 0.7, sy - h.vy * 0.7);
-        ctx.lineTo(sx, sy);
-        ctx.stroke();
-      });
-
-      // Expanding Sonar Noise Rings!
-      d.noiseRings.forEach((r) => {
-        const alpha = clamp(1 - r.radius / Math.max(1, r.maxRadius), 0, 0.75);
-        ctx.strokeStyle = `rgba(192, 132, 252, ${alpha})`;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(toScreenX(r.x), toScreenY(r.y), r.radius * scale, 0, Math.PI * 2);
-        ctx.stroke();
-      });
-
-      // Diver Sprite (4-frame open-source underwater animation!)
-      const dx = toScreenX(d.x) + (d.screenShake ? randRange(-3, 3) : 0);
-      const dy = toScreenY(d.y) + (d.screenShake ? randRange(-3, 3) : 0);
-      const moving = Math.hypot(d.vx, d.vy) > 0.6;
-      const swimFrame = 'diver_swim_' + ((Math.floor(STATE.animTime * 7) % 4) + 1);
-      const idleFrame = 'diver_idle_' + ((Math.floor(STATE.animTime * 3) % 2) + 1);
-      if (moving) {
-        drawSprite(ctx, swimFrame, dx - 28, dy - 16, 56, 32, d.vx < 0);
-      } else {
-        drawSprite(ctx, idleFrame, dx - 18, dy - 26, 36, 52, false);
-      }
-
-      // Active cutting progress bar above diver
-      if (d.activeCutTask) {
-        const pct = clamp(d.activeCutTask.progress / Math.max(0.1, d.activeCutTask.duration), 0, 1);
-        ctx.fillStyle = 'rgba(9, 20, 34, 0.9)';
-        ctx.fillRect(dx - 42, dy - 38, 84, 10);
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(dx - 40, dy - 36, 80 * pct, 6);
-      }
-
-      // Deep dark vignette if below 150m without lamp
-      if (d.y > 140) {
-        const darkAlpha = d.input.lampOn ? clamp((d.y - 160) / 360, 0, 0.52) : clamp((d.y - 120) / 160, 0.3, 0.88);
-        const rad = d.input.lampOn ? 230 : 95;
-        const mask = ctx.createRadialGradient(dx, dy, rad * 0.35, dx, dy, rad * 1.6);
-        mask.addColorStop(0, 'rgba(0,0,0,0)');
-        mask.addColorStop(1, `rgba(2,6,14,${darkAlpha})`);
-        ctx.fillStyle = mask;
-        ctx.fillRect(0, 0, W, H);
-      }
-      return;
-    }
-
-    // ==================== SURFACE SKY & WAVES (SHIP / SKIFF / BATTLE) ====================
-    const waterY = Math.round(H * 0.52);
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, waterY);
-    if (STATE.weather === 'storm') {
-      skyGrad.addColorStop(0, '#0f172a');
-      skyGrad.addColorStop(1, '#334155');
-    } else if (STATE.weather === 'fog') {
-      skyGrad.addColorStop(0, '#1e293b');
-      skyGrad.addColorStop(1, '#475569');
-    } else {
-      skyGrad.addColorStop(0, '#0c2d48');
-      skyGrad.addColorStop(1, '#1e6091');
-    }
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, W, waterY);
-
-    // Distant Horizon Landmarks (Half-sunken bridge towers, oil rigs, cathedral spire, or 4520m Emergent Mountain Peak!)
-    ctx.fillStyle = 'rgba(15, 29, 46, 0.72)';
-    for (let lx = -200; lx < 5000; lx += 380) {
-      const sx = W * 0.5 + (lx - STATE.worldX) * 0.45;
-      if (sx < -140 || sx > W + 140) continue;
-      if (lx >= 4200) {
-        // Emergent Mountaintop Dryland!
-        ctx.fillStyle = '#14532d';
-        ctx.beginPath();
-        ctx.moveTo(sx - 150, waterY);
-        ctx.lineTo(sx, waterY - 145);
-        ctx.lineTo(sx + 165, waterY);
+        ctx.moveTo(lensX - 7, lensY);
+        ctx.lineTo(lensX + 7, lensY);
+        ctx.lineTo(endCenterX + 86, lensY + beamLen);
+        ctx.lineTo(endCenterX - 86, lensY + beamLen);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = '#bbf7d0';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillText('⛰️ 海拔线之上：山巅陆地', sx - 65, waterY - 152);
-        ctx.fillStyle = 'rgba(15, 29, 46, 0.72)';
-      } else {
-        const h = 48 + (Math.abs(Math.sin(lx)) * 68);
-        ctx.fillRect(sx - 18, waterY - h, 36, h);
-        ctx.fillRect(sx - 6, waterY - h - 22, 4, 22);
+
+        // Draw the Physical Surface Patrol Boat Hull!
+        if (IMAGES.patrolBoatSurf && bx > -240 && bx < 1180) {
+          ctx.drawImage(IMAGES.patrolBoatSurf, bx - 108, by, 216, 121);
+        }
+        // Bright glowing lens hotspot right on the under-bow projector!
+        ctx.fillStyle = '#fef2f2';
+        ctx.beginPath(); ctx.arc(lensX, lensY, 5, 0, Math.PI * 2); ctx.fill();
+      });
+
+      // Shimmering Water Surface Wave Ceiling Line at y = 92!
+      if (surfY > -10 && surfY < 540) {
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.65)';
+        for (let wx = 0; wx < 960; wx += 14) {
+          const wy = surfY + Math.round(Math.sin(state.time * 3.5 + (wx + cx) * 0.05) * 2);
+          ctx.fillRect(wx, wy, 10, 2);
+        }
       }
-    }
 
-    // Underwater Cross-Section below Waterline
-    const seaGrad = ctx.createLinearGradient(0, waterY, 0, H);
-    seaGrad.addColorStop(0, '#0369a1');
-    seaGrad.addColorStop(0.5, '#0c4a6e');
-    seaGrad.addColorStop(1, '#061526');
-    ctx.fillStyle = seaGrad;
-    ctx.fillRect(0, waterY, W, H - waterY);
+      // 4) SCULPTED LEFT SUBMARINE CANYON WALL & LAYERED CORAL SEAFLOOR TERRACES (Zero flat black block!)
+      if (IMAGES.reefCliffBlock) {
+        // Left Stepped Coral Cliff Wall framing x = -30 .. 245 from surface down to seafloor!
+        for (let wy = 70; wy < 760; wy += 136) {
+          ctx.save();
+          ctx.translate(Math.round(245 - cx), Math.round(wy - cy));
+          ctx.scale(-1, 1); // Face coral ledges inward into the canyon!
+          ctx.drawImage(IMAGES.reefCliffBlock, 0, 0, 268, 152);
+          ctx.restore();
+        }
+        // Layered Seafloor Coral Reef Terraces across x = 180 .. 2350
+        const floorTiles = [
+          { x: 190, y: 555, flip: true },
+          { x: 440, y: 585, flip: false },
+          { x: 710, y: 615, flip: true },
+          { x: 980, y: 625, flip: false },
+          { x: 1260,y: 650, flip: true },
+          { x: 1520,y: 655, flip: false },
+          { x: 1810,y: 685, flip: true },
+          { x: 2080,y: 695, flip: false }
+        ];
+        // Solid deep rock underbed beneath coral terraces
+        ctx.fillStyle = '#0a1826';
+        ctx.fillRect(0, Math.round(675 - cy), 960, 300);
 
-    // World-anchored scrolling underwater reefs, corals, sunken ruins & swimming fish shoals beneath waterline!
-    ctx.save();
-    ctx.globalAlpha = 0.42;
-    const paraScroll = -((STATE.worldX * 1.4) % 480);
-    for (let px = paraScroll - 480; px < W + 480; px += 480) {
-      drawSprite(ctx, 'bg_underwater_reef_parallax', px, H - 195, 480, 195);
-    }
-    const seabedProps = ['tile_ruin_pillar_broken', 'decor_coral_pink', 'tile_ruin_window', 'decor_seaweed_green', 'tile_ruin_statue', 'decor_coral_orange', 'decor_rock_a'];
-    const baseWX = Math.floor((STATE.worldX - 350) / 85) * 85;
-    for (let wx = baseWX; wx < STATE.worldX + 380; wx += 85) {
-      const sx = W * 0.5 + (wx - STATE.worldX) * 2.2;
-      if (sx < -60 || sx > W + 60) continue;
-      const idx = Math.abs(Math.round(wx / 85)) % seabedProps.length;
-      drawSprite(ctx, seabedProps[idx], sx - 20, H - 54 - (idx % 3) * 6, 40, 44);
-    }
-    const surfaceFish = ['fish_reef_blue', 'fish_sun_orange', 'fish_kelp_green', 'fish_coral_pink'];
-    for (let f = 0; f < 6; f++) {
-      const fx = ((f * 210 + STATE.animTime * (18 + f * 4) - STATE.worldX * 1.6) % (W + 120) + (W + 120)) % (W + 120) - 60;
-      const fy = waterY + 46 + f * 26 + Math.sin(STATE.animTime * 2 + f) * 6;
-      drawSprite(ctx, surfaceFish[f % surfaceFish.length], fx, fy, 28, 20, false);
-    }
-    ctx.restore();
-
-    if (STATE.mode === 'SHIP' && STATE.playerVessel) {
-      // Nearby World POIs on surface
-      STATE.worldPOIs.forEach((p) => {
-        if (p.resolved) return;
-        const sx = W * 0.5 + (p.x - STATE.worldX) * 2.2;
-        if (sx < -120 || sx > W + 120) return;
-        const sp = p.kind === 'COMBAT' ? 'ship_enemy_raider_side' : (p.kind === 'DRYLAND' ? 'tile_ruin_statue' : 'ship_merchant_side');
-        drawSprite(ctx, sp, sx - 64, waterY - 56, 128, 72, p.x > STATE.worldX);
-        ctx.fillStyle = '#fef08a';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(p.label, sx, waterY - 64);
-      });
-
-      const cellSize = clamp(Math.floor(Math.min(W * 0.14, (H - 120) * 0.22)), 48, 74);
-      renderVesselCutaway(ctx, STATE.playerVessel, W * 0.5, waterY, cellSize, false);
-    } else if (STATE.mode === 'SKIFF' && STATE.skiffCtrl) {
-      const sk = STATE.skiffCtrl;
-      const scale = 4.2;
-      const toSX = (wx) => W * 0.5 + (wx - sk.x) * scale;
-      const toSY = (wy) => waterY + wy * scale;
-
-      // Drifting Mother Ship in distance
-      const msX = toSX(sk.motherShipX);
-      drawSprite(ctx, 'ship_main_side', msX - 88, waterY - 68, 176, 92);
-      ctx.fillStyle = '#bae6fd';
-      ctx.font = 'bold 12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('⚓ 母船方舟号 (可靠泊)', msX, waterY - 74);
-
-      // Bubbling Fish Shoals
-      STATE.fishShoals.forEach((sh) => {
-        const sx = toSX(sh.x);
-        const bFrame = 'vfx_bubbles_' + ((Math.floor(STATE.animTime * 5) % 3) + 1);
-        drawSprite(ctx, bFrame, sx - 12, waterY - 14, 24, 34);
-        drawSprite(ctx, 'fish_sun_orange', sx - 16, waterY + 22, 32, 20);
-        ctx.fillStyle = '#7dd3fc';
-        ctx.font = '11px sans-serif';
-        ctx.fillText('涌泡钓点', sx, waterY + 52);
-      });
-
-      // Reef hazards
-      sk.reefs.forEach((rf) => {
-        drawSprite(ctx, 'decor_rock_a', toSX(rf.x) - 24, toSY(rf.y) - 16, 48, 32);
-      });
-
-      // Drifting Flotsam items
-      sk.floatingItems.forEach((it) => {
-        if (it.collected) return;
-        const bob = Math.sin(STATE.animTime * 3 + it.x) * 3;
-        const sp = it.type === 'oil_drum' ? 'prop_barrel_oil' : (it.type === 'freshwater' ? 'prop_barrel_freshwater' : (it.stormRare ? 'prop_chest_gold' : 'prop_crate_wood'));
-        drawSprite(ctx, sp, toSX(it.x) - 16, toSY(it.y) - 16 + bob, 32, 32);
-      });
-
-      // Wooden Skiff + Crewman
-      const skBob = Math.sin(STATE.animTime * 2.8) * 3;
-      drawSprite(ctx, 'crew_gill_mutant_1', W * 0.5 - 14, waterY - 30 + skBob, 28, 28);
-      drawSprite(ctx, 'dinghy_side', W * 0.5 - 36, waterY - 14 + skBob, 72, 34);
-
-      // Physics Grappling Hook Line & Claw!
-      const gh = sk.grappleHook;
-      if (gh.state !== 'IDLE') {
-        const hx = toSX(gh.x);
-        const hy = toSY(gh.y);
-        ctx.strokeStyle = '#fde68a';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(W * 0.5 + 10, waterY - 4 + skBob);
-        ctx.lineTo(hx, hy);
-        ctx.stroke();
-        drawSprite(ctx, 'salvage_hook', hx - 12, hy - 12, 24, 24);
+        floorTiles.forEach((ft) => {
+          const sx = Math.round(ft.x - cx);
+          const sy = Math.round(ft.y - cy);
+          if (sx < -300 || sx > 1020) return;
+          ctx.save();
+          if (ft.flip) {
+            ctx.translate(sx + 268, sy);
+            ctx.scale(-1, 1);
+            ctx.drawImage(IMAGES.reefCliffBlock, 0, 0, 268, 152);
+          } else {
+            ctx.drawImage(IMAGES.reefCliffBlock, sx, sy, 268, 152);
+          }
+          ctx.restore();
+        });
       }
-    } else if (STATE.mode === 'BATTLE' && STATE.battleCtrl) {
-      const bc = STATE.battleCtrl;
-      const cellSize = clamp(Math.floor(Math.min(W * 0.095, (H - 130) * 0.2)), 38, 62);
-      const pX = W * 0.27;
-      const eX = W * 0.73;
 
-      renderVesselCutaway(ctx, bc.playerVessel, pX, waterY, cellSize, false);
-      renderVesselCutaway(ctx, bc.enemyVessel, eX, waterY, cellSize, true);
-
-      // Render flying cannonballs & impact explosions!
-      bc.projectiles.forEach((pr) => {
-        const t = clamp(pr.elapsed / Math.max(0.05, pr.flightTime), 0, 1);
-        const x0 = pr.attackerSide === 'player' ? pX + 60 : eX - 60;
-        const x1 = pr.attackerSide === 'player' ? eX : pX;
-        const px = x0 + (x1 - x0) * t;
-        const arc = -Math.sin(t * Math.PI) * 68;
-        const py = waterY - 22 + arc;
-        drawSprite(ctx, 'cannon_ball', px - 8, py - 8, 16, 16);
-        if (t > 0.88) {
-          drawSprite(ctx, 'vfx_explosion_2', px - 24, py - 24, 48, 48);
+      // 5) AUTHENTIC BIOLUMINESCENT GIANT CLAM & TUBE-CORAL OXYGEN BUBBLE VENTS!
+      CLAM_VENTS.forEach((v) => {
+        const vx = Math.round(v.x - cx), vy = Math.round(v.y - cy);
+        if (vx < -140 || vx > 1050) return;
+        // Soft cyan bioluminescent underwater glow
+        const cg = ctx.createRadialGradient(vx, vy - 18, 6, vx, vy - 18, 72);
+        cg.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
+        cg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = cg;
+        ctx.fillRect(vx - 72, vy - 90, 144, 144);
+        if (IMAGES.clamBubbleVent) {
+          ctx.drawImage(IMAGES.clamBubbleVent, vx - 59, vy - 56, 118, 67);
         }
       });
-    }
 
-    // Animated translucent surface wave ribbon across waterline
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    for (let x = 0; x <= W; x += 18) {
-      const wy = waterY + Math.sin(x * 0.025 + STATE.animTime * 2.6) * 4;
-      if (x === 0) ctx.moveTo(x, wy);
-      else ctx.lineTo(x, wy);
-    }
-    ctx.stroke();
+      // Ambient Reef Fish Schools
+      state.diveFish.forEach((f) => {
+        const fx = Math.round(f.x - cx), fy = Math.round(f.y - cy);
+        if (fx < -20 || fx > 980 || fy < 0 || fy > 540) return;
+        const dir = f.vx >= 0 ? 1 : -1;
+        ctx.fillStyle = f.color;
+        ctx.fillRect(fx - 5, fy - 2, 10, 4);
+        ctx.fillRect(fx - dir * 7, fy - 3, 3, 6);
+      });
 
-    // Storm rain streaks
-    if (STATE.weather === 'storm') {
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.25)';
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 42; i++) {
-        const rx = ((i * 97 + STATE.animTime * 420) % (W + 80)) - 40;
-        const ry = (i * 53 + STATE.animTime * 620) % waterY;
+      // Eastern Trench Pirate Deep-Sea Trawl Net at x = 2170..2340
+      ctx.strokeStyle = 'rgba(186, 200, 216, 0.62)';
+      ctx.lineWidth = 1.5;
+      for (let ny = 140; ny < 760; ny += 24) {
         ctx.beginPath();
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - 12, ry + 22);
+        ctx.moveTo(2175 - cx, ny - cy);
+        ctx.lineTo(2340 - cx, ny + 26 - cy);
         ctx.stroke();
       }
-    }
-  }
 
-  // ==================== BOOTSTRAP & MAIN LOOP ====================
-  let rafId = 0;
-  let lastTs = 0;
+      // Rising Oxygen & Swim Bubbles
+      state.diveParticles.forEach((pt) => {
+        const bx = Math.round(pt.x - cx), by = Math.round(pt.y - cy);
+        ctx.strokeStyle = `rgba(165, 243, 252, ${pt.alpha})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(bx, by, pt.r, 0, Math.PI * 2); ctx.stroke();
+      });
 
-  function resizeCanvas() {
-    const wrap = document.getElementById('canvas-wrap');
-    const canvas = document.getElementById('game-canvas');
-    if (!wrap || !canvas) return;
-    canvas.width = Math.max(320, wrap.clientWidth);
-    canvas.height = Math.max(240, wrap.clientHeight);
-    renderFrame();
-  }
+      // 6) Draw Swimming Tank-Top 37号 + Dave-the-Diver Compact Floating O2 & Depth Gauge!
+      const p = state.player;
+      const px = Math.round(p.x - cx), py = Math.round(p.y - cy);
+      if (IMAGES.sanqiTankSwim) {
+        const col = Math.floor(state.time * 5.5) % 2;
+        ctx.save();
+        ctx.translate(px, py);
+        if (p.face < 0) ctx.scale(-1, 1);
+        ctx.drawImage(IMAGES.sanqiTankSwim, col * 96, 0, 96, 96, -44, -44, 88, 88);
+        ctx.restore();
+      }
 
-  function frameLoop(ts) {
-    if (!lastTs) lastTs = ts;
-    const dt = clamp((ts - lastTs) / 1000, 0.001, 0.08);
-    lastTs = ts;
-
-    stepSimulation(dt);
-    updateSubHUD();
-    renderFrame();
-    rafId = window.requestAnimationFrame(frameLoop);
-  }
-
-  window.addEventListener('load', () => {
-    preloadSprites();
-    wireStaticIcons();
-    setupControls();
-    const canvas = document.getElementById('game-canvas');
-    setupCanvasPointer(canvas);
-
-    if (!loadProgress()) {
-      initNewVoyage();
-    } else {
-      updateTopHUD();
-      renderBottomDock();
-      showToast('⚓ 已自动恢复上次航程存档！', 'info');
+      // Compact Dave-the-Diver Dive Gauge Pill right next to 37号!
+      const gx = Math.max(12, Math.min(865, px - 42));
+      const gy = Math.max(58, py - 52);
+      const depthM = ((p.y - 92) * 0.082).toFixed(1);
+      ctx.fillStyle = 'rgba(9, 18, 29, 0.86)';
+      ctx.fillRect(gx, gy, 86, 20);
+      ctx.fillStyle = state.oxygen < 28 ? '#f97316' : '#38bdf8';
+      ctx.fillRect(gx + 3, gy + 14, Math.round(80 * (state.oxygen / 100)), 3);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = 'bold 10px "Inter", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`O₂ ${Math.round(state.oxygen)}% ${depthM}m`, gx + 4, gy + 11);
     }
 
-    resizeCanvas();
-    window.addEventListener('resize', resizeCanvas);
-    if (rafId) window.cancelAnimationFrame(rafId);
-    rafId = window.requestAnimationFrame(frameLoop);
-  });
+    // --- RENDER ACT 2: 5-LAYER OCEAN + PURE 0° 3-TIER ATOLL ---
+    function renderSeg2() {
+      const inAtoll = state.cameraX > 1520;
+      const themeKey = state.flags.pirateWarningActive ? 'battle_oil' : (inAtoll ? 'atoll_bay' : 'shallows');
+
+      drawRegionalBackdropAndSea(state.cameraX, themeKey);
+
+      // Mid-Upper Distant Ships
+      state.oceanBgShips.forEach((bs) => {
+        const im = IMAGES[bs.kind];
+        if (!im) return;
+        const sx = Math.round(bs.x - state.cameraX * 0.72);
+        if (sx < -240 || sx > 1020) return;
+        const dw = Math.round(im.width * bs.scale), dh = Math.round(im.height * bs.scale);
+        const bob = Math.round(Math.sin(state.time * 1.7 + bs.x * 0.01) * 1.5);
+        ctx.save();
+        ctx.globalAlpha = 0.86;
+        ctx.translate(sx + Math.round(dw / 2), SEA_UPPER_Y - Math.round(dh * 0.82) + bob);
+        if (bs.dir < 0) ctx.scale(-1, 1);
+        ctx.drawImage(im, -Math.round(dw / 2), 0, dw, dh);
+        ctx.restore();
+      });
+
+      renderThreeTierAtoll();
+
+      // Mid-Center Player Skiff
+      const sk = state.skiff;
+      const skBob = Math.round(Math.sin(state.time * 2.5) * 2);
+      const skLeft = Math.round(sk.x - 220 - state.cameraX);
+      const skTop = SEA_MAIN_Y - 136 + skBob;
+      if (IMAGES.walkableSkiff && skLeft > -480 && skLeft < 1020) {
+        ctx.drawImage(IMAGES.walkableSkiff, skLeft, skTop, 440, 164);
+        if (state.flags.pirateWarningActive && Math.floor(state.time * 8) % 2 === 0) {
+          const rg = ctx.createRadialGradient(skLeft + 40, skTop + 12, 3, skLeft + 40, skTop + 12, 38);
+          rg.addColorStop(0, 'rgba(239, 68, 68, 0.92)');
+          rg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = rg;
+          ctx.fillRect(skLeft + 2, skTop - 26, 76, 76);
+        }
+      }
+
+      if (state.pirateChaser.active && IMAGES.pirateHull) {
+        const px = Math.round(state.pirateChaser.x - 198 - state.cameraX);
+        const py = SEA_MAIN_Y - 214 + Math.round(Math.sin(state.time * 3) * 3);
+        ctx.save();
+        ctx.translate(px + 198, py);
+        ctx.scale(-1, 1);
+        ctx.drawImage(IMAGES.pirateHull, -198, 0, 396, 295);
+        if (IMAGES.flagL1) ctx.drawImage(IMAGES.flagL1, -198 + 242, 6);
+        ctx.restore();
+      }
+
+      const p = state.player;
+      const deckFootY = skTop + 91;
+      if (sk.aboard) {
+        if (p.mode === 'fish' && IMAGES.specialPoses) {
+          ctx.drawImage(IMAGES.specialPoses, 2 * 96, 0, 96, 96, Math.round(p.x - state.cameraX - 48), deckFootY - 90, 96, 96);
+        } else {
+          let f = 8;
+          if (p.actionTimer > 0) f = p.actionFrame;
+          else if (p.moving) f = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+          drawHeroSprite(IMAGES.xiaoxi, f, p.x - state.cameraX, deckFootY, p.face, 1, false, 0.5, !p.moving && p.actionTimer <= 0);
+        }
+      }
+
+      // Mid-Lower Front Floating Loot & Fish Ripples (NEVER occluded by skiff!)
+      state.floatingLoots.forEach((fl) => {
+        if (fl.used || !IMAGES.floatLoot5) return;
+        const sx = Math.round(fl.x - state.cameraX - 38);
+        if (sx < -100 || sx > 1000) return;
+        const bob = Math.round(Math.sin(state.time * 2.8 + fl.x * 0.02) * 3);
+        const fy = SEA_LOWER_Y - 34 + bob;
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+        ctx.beginPath(); ctx.ellipse(sx + 38, fy + 38, 34, 5, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.drawImage(IMAGES.floatLoot5, fl.spriteCol * 76, 0, 76, 56, sx, fy, 76, 56);
+      });
+
+      state.fishSchools.forEach((fs) => {
+        if (fs.used) return;
+        const sx = Math.round(fs.x - state.cameraX);
+        if (sx < -80 || sx > 1000) return;
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.78)';
+        const r1 = 10 + ((state.time * 18) % 18);
+        ctx.beginPath(); ctx.ellipse(sx, SEA_LOWER_Y + 4, r1, 4.5, 0, 0, Math.PI * 2); ctx.stroke();
+        const jumpY = Math.abs(Math.sin(state.time * 3.6 + fs.x)) * 15;
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(sx - 4, Math.round(SEA_LOWER_Y - 2 - jumpY), 9, 3);
+      });
+
+      // Foreground Reef Rocks & Seagulls
+      if (IMAGES.oceanFgReef) {
+        [240, 1180, 1980].forEach((rx) => {
+          const sx = Math.round(rx - state.cameraX * 1.26);
+          if (sx > -240 && sx < 1020) ctx.drawImage(IMAGES.oceanFgReef, sx, 540 - 66, 190, 78);
+        });
+      }
+      if (IMAGES.oceanFgGulls) {
+        state.oceanSeagulls.forEach((g) => {
+          const sx = Math.round(g.x - state.cameraX * 1.15);
+          if (sx > -60 && sx < 1000) {
+            const wingCol = Math.floor(state.time * 4.5 + g.phase) % 2;
+            const gy = Math.round(g.y + Math.sin(state.time * 2.2 + g.phase) * 6);
+            ctx.drawImage(IMAGES.oceanFgGulls, wingCol * 44, 0, 44, 32, sx, gy, 36, 26);
+          }
+        });
+      }
+    }
+
+    function renderThreeTierAtoll() {
+      // Clean Structural Concrete Pillars under Tier 2 & Steel Columns under Tier 3
+      for (let px = 2810; px <= 4210; px += 280) {
+        const sx = Math.round(px - state.cameraX);
+        if (sx > -80 && sx < 1000) {
+          ctx.fillStyle = '#27323d';
+          ctx.fillRect(sx, ATOLL_T2_Y + 20, 36, 540 - ATOLL_T2_Y);
+          ctx.fillStyle = '#1b242d';
+          ctx.fillRect(sx + 25, ATOLL_T2_Y + 20, 11, 540 - ATOLL_T2_Y);
+        }
+      }
+      for (let px = 3510; px <= 4130; px += 305) {
+        const sx = Math.round(px - state.cameraX);
+        if (sx > -60 && sx < 1000) {
+          ctx.fillStyle = '#2d3844';
+          ctx.fillRect(sx, ATOLL_T3_Y + 14, 14, ATOLL_T2_Y - ATOLL_T3_Y);
+        }
+      }
+
+      // Warm overhead string lights
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.8)';
+      ctx.beginPath();
+      for (let lx = 2860; lx < 4050; lx += 220) {
+        const sx1 = lx - state.cameraX, sx2 = lx + 220 - state.cameraX;
+        if (sx2 < -40 || sx1 > 1000) continue;
+        ctx.moveTo(sx1, ATOLL_T2_Y - 175);
+        ctx.quadraticCurveTo((sx1 + sx2) / 2, ATOLL_T2_Y - 154, sx2, ATOLL_T2_Y - 175);
+      }
+      ctx.stroke();
+      for (let lx = 2915; lx < 4050; lx += 110) {
+        const sx = Math.round(lx - state.cameraX);
+        if (sx > -20 && sx < 980) {
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(sx - 2, ATOLL_T2_Y - 163, 4, 5);
+        }
+      }
+
+      // Tier 3 Cantilevered Steel Terrace (Distiller proportionally scaled to 70x96 so it fits cleanly on screen!)
+      if (IMAGES.tileCatwalk) {
+        for (let tx = 3490; tx < 4160; tx += 172) {
+          const sx = Math.round(tx - state.cameraX);
+          if (sx > -200 && sx < 980) ctx.drawImage(IMAGES.tileCatwalk, sx, ATOLL_T3_Y - 40, 172, 62);
+        }
+      }
+      if (IMAGES.propDistiller) {
+        ctx.drawImage(IMAGES.propDistiller, Math.round(3680 - state.cameraX), ATOLL_T3_Y - 96, 72, 96);
+      }
+      if (IMAGES.atollPlanters) {
+        ctx.drawImage(IMAGES.atollPlanters, Math.round(3940 - state.cameraX), ATOLL_T3_Y - IMAGES.atollPlanters.height);
+      }
+
+      // Tier 2 Pure 0° Zero-Side-Wall Buildings + Clean 22px Steel-Concrete Bridge Girder (No dangling pier stubs!)
+      [
+        { img: 'atollShop0',    x: 2880, y: ATOLL_T2_Y },
+        { img: 'atollBedroom0', x: 3235, y: ATOLL_T2_Y },
+        { img: 'atollTavern0',  x: 3735, y: ATOLL_T2_Y }
+      ].forEach((b) => {
+        const im = IMAGES[b.img];
+        if (!im) return;
+        const sx = Math.round(b.x - state.cameraX);
+        if (sx > -260 && sx < 1000) ctx.drawImage(im, sx, b.y - im.height);
+      });
+
+      if (state.sleepAnim.active) {
+        const t = state.sleepAnim.timer;
+        const bedX = Math.round(3235 + 88 - state.cameraX);
+        const bedY = ATOLL_T2_Y - 42;
+        if (t < 0.65) {
+          drawHeroSprite(IMAGES.xiaoxi, 14, bedX + 44, ATOLL_T2_Y - 6, -1, 0.94, false);
+        } else if (t < 1.25) {
+          if (IMAGES.xiaoxiBedQuilt) {
+            ctx.save(); ctx.globalAlpha = 0.65; ctx.drawImage(IMAGES.xiaoxiBedQuilt, bedX, bedY + 3); ctx.restore();
+          }
+        } else {
+          const breathDy = Math.round(Math.sin(state.time * 2.8) * 1);
+          if (IMAGES.xiaoxiBedQuilt) ctx.drawImage(IMAGES.xiaoxiBedQuilt, bedX, bedY + 2 + breathDy);
+          ctx.fillStyle = '#fef3c7'; ctx.font = 'bold 11px monospace';
+          const zOff = Math.round((t * 14) % 18);
+          ctx.fillText('z', bedX + 74, bedY - 4 - zOff);
+          ctx.fillText('Z', bedX + 84, bedY - 14 - zOff);
+        }
+      }
+
+      if (IMAGES.tileConcrete) {
+        // Crop top 24px solid riveted steel-concrete girder beam so bottom sits flush on pillars!
+        for (let tx = 2760; tx < 4260; tx += 188) {
+          const sx = Math.round(tx - state.cameraX);
+          if (sx > -200 && sx < 980) ctx.drawImage(IMAGES.tileConcrete, 0, 0, 192, 26, sx, ATOLL_T2_Y, 188, 22);
+        }
+      }
+
+      // Tier 1 Floating Blue HDPE Pontoon Dock
+      if (IMAGES.propKelpLamp) ctx.drawImage(IMAGES.propKelpLamp, Math.round(2150 - state.cameraX), ATOLL_T1_Y - IMAGES.propKelpLamp.height);
+      if (IMAGES.propRebarNet) ctx.drawImage(IMAGES.propRebarNet, Math.round(2435 - state.cameraX), ATOLL_T1_Y - IMAGES.propRebarNet.height);
+      if (IMAGES.atollNotice) ctx.drawImage(IMAGES.atollNotice, Math.round(2655 - state.cameraX), ATOLL_T1_Y - IMAGES.atollNotice.height);
+      if (IMAGES.tilePontoon) {
+        for (let tx = 2090; tx < 2858; tx += 192) {
+          const sx = Math.round(tx - state.cameraX);
+          if (sx > -200 && sx < 980) ctx.drawImage(IMAGES.tilePontoon, sx, ATOLL_T1_Y, 192, 52);
+        }
+      }
+
+      if (IMAGES.tileLadder) {
+        ctx.drawImage(IMAGES.tileLadder, Math.round(2810 - 20 - state.cameraX), ATOLL_T2_Y - 4, 40, ATOLL_T1_Y - ATOLL_T2_Y + 8);
+        ctx.drawImage(IMAGES.tileLadder, Math.round(3560 - 20 - state.cameraX), ATOLL_T3_Y - 4, 40, ATOLL_T2_Y - ATOLL_T3_Y + 8);
+      }
+
+      drawNpcWithBreath(0, 2310 - state.cameraX, ATOLL_T1_Y, state.player.x < 2310 ? -1 : 1, 1, 0.4);
+      drawNpcWithBreath(4, 3085 - state.cameraX, ATOLL_T2_Y, state.player.x < 3085 ? -1 : 1, 1, 1.8);
+      if (state.flags.drifterSpawned) {
+        drawNpcWithBreath(5, 3675 - state.cameraX, ATOLL_T2_Y, -1, 1, 2.9);
+      }
+
+      const p = state.player;
+      if (!state.skiff.aboard && !state.sleepAnim.active) {
+        const isClimb = p.mode === 'climb';
+        let f = 8;
+        if (isClimb) f = 10 + (Math.floor(p.climbDist / CLIMB_STRIDE_PX) % 4);
+        else if (p.actionTimer > 0) f = p.actionFrame;
+        else if (p.moving) f = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+        drawHeroSprite(IMAGES.xiaoxi, f, p.x - state.cameraX, p.y, p.face, 1, isClimb, 0.7, !p.moving && p.actionTimer <= 0);
+      }
+    }
+
+    // --- RENDER ACT 3: CLOSED BRIG | 100% MODULAR 0° TILE-ASSEMBLED PIRATE OPEN GUN DECK ---
+    function renderSeg3() {
+      const p = state.player;
+
+      if (state.piratePlane === 'brig') {
+        ctx.fillStyle = '#090d12';
+        ctx.fillRect(0, 0, 960, 540);
+        const swayY = Math.round(Math.sin(state.time * 1.9) * 2);
+        if (IMAGES.bgPirateBrig) {
+          ctx.drawImage(IMAGES.bgPirateBrig, -40, swayY, 1040, 540);
+        }
+        [406, 672].forEach((lx, idx) => {
+          const swingX = Math.sin(state.time * 2.1 + idx) * 14;
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.08)';
+          ctx.beginPath();
+          ctx.moveTo(lx - 10, 215 + swayY); ctx.lineTo(lx + 10, 215 + swayY);
+          ctx.lineTo(lx + 95 + swingX, 456); ctx.lineTo(lx - 95 + swingX, 456);
+          ctx.closePath(); ctx.fill();
+        });
+        if (IMAGES.tileLadder) ctx.drawImage(IMAGES.tileLadder, 252 - 20, 162, 40, 294);
+
+        if (!state.flags.freedSanqiFromBrig && IMAGES.sanqiCaged) {
+          const breathH = Math.round(68 * (1 + Math.sin(state.time * 2.5) * 0.015));
+          ctx.drawImage(IMAGES.sanqiCaged, 742, 452 - breathH + swayY, 58, breathH);
+        }
+        if (IMAGES.pirCage) ctx.drawImage(IMAGES.pirCage, 718, 348 + swayY);
+
+        if (state.flags.freedSanqiFromBrig && state.partner.active && state.partner.plane === 'brig') {
+          const pt = state.partner;
+          const pClimb = pt.mode === 'climb';
+          const pf = pClimb ? (10 + Math.floor(pt.climbDist / CLIMB_STRIDE_PX) % 4) : (pt.moving ? Math.floor(pt.walkDist / WALK_STRIDE_PX) % 8 : 8);
+          drawHeroSprite(IMAGES.sanqi, pf, pt.x, pt.y + swayY, pt.face, 1, pClimb, 1.4, !pt.moving);
+        }
+
+        const isClimb = p.mode === 'climb';
+        let f = 8;
+        if (isClimb) f = 10 + (Math.floor(p.climbDist / CLIMB_STRIDE_PX) % 4);
+        else if (p.actionTimer > 0) f = p.actionFrame;
+        else if (p.moving) f = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+        drawHeroSprite(IMAGES.xiaoxi, f, p.x, p.y + swayY, p.face, 1, isClimb, 0.2, !p.moving && p.actionTimer <= 0);
+        return;
+      }
+
+      // PLANE B: 100% TILE-ASSEMBLED 0° PIRATE OPEN GUN DECK (Fixes floating foot bug AND flying enemy ship bug!)
+      drawRegionalBackdropAndSea(state.cameraX + state.time * 42, 'battle_oil');
+
+      // Rival "Black Smoke Clan" Pirate Ship Seated IN the Mid-Upper Ocean Waterline (Submerged below y=358!)
+      const enemyImg = state.flags.enemyPirateBurning ? IMAGES.pirateBurning : IMAGES.pirateHull;
+      const ex = Math.round(605 - state.cameraX * 0.4);
+      const ey = Math.round(194 + Math.sin(state.time * 2.4) * 2.2); // Waterline sits at y=344 (below horizon 330, above foreground rail y=361!)
+      if (enemyImg) {
+        ctx.save();
+        // Clip rival ship below its waterline y=345 so underwater spiked ram is submerged in the sea!
+        ctx.beginPath();
+        ctx.rect(0, 0, 960, 345);
+        ctx.clip();
+        ctx.drawImage(enemyImg, ex, ey, 256, state.flags.enemyPirateBurning ? 200 : 190);
+        if (IMAGES.flagL2) ctx.drawImage(IMAGES.flagL2, ex + 155, ey + 4, 30, 22);
+        ctx.restore();
+
+        // Ocean wave band & white hull wake foam separating rival ship (y=344) from our foreground railing (y=361)!
+        ctx.fillStyle = 'rgba(253, 224, 171, 0.55)';
+        for (let wx = ex - 6; wx < ex + 254; wx += 18) {
+          ctx.fillRect(wx, 344 + Math.round(Math.sin(state.time * 4 + wx * 0.2) * 1), 11, 2);
+        }
+      }
+
+      if (state.flags.enemyPirateBurning) {
+        for (let si = 0; si < 6; si++) {
+          const age = (state.time * 0.9 + si * 0.35) % 2.1;
+          const smX = ex + 125 + age * 26 + Math.sin(si + state.time) * 6;
+          const smY = ey + 72 - age * 52;
+          ctx.fillStyle = `rgba(20, 22, 26, ${Math.max(0, 0.55 - age * 0.24)})`;
+          ctx.beginPath(); ctx.arc(smX, smY, 11 + age * 10, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      const deckBob = Math.round(Math.sin(state.time * 2.3) * 2);
+      const deckY = PIRATE_DECK_Y + deckBob; // 366: 100% Razor-Flat 0° Walkable Tile Baseline!
+
+      // Moored 2-Person Escape Workboat floating at the stern of the Pirate Ship (worldX = 1030)
+      if (IMAGES.shipTileStern && IMAGES.shipTileBow) {
+        const escX = Math.round(1018 - state.cameraX);
+        const escDeckY = 392 + Math.round(Math.sin(state.time * 2.7 + 1) * 2.5);
+        ctx.strokeStyle = '#d6b370';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(970 - state.cameraX), deckY - 22);
+        ctx.lineTo(escX + 20, escDeckY);
+        ctx.stroke();
+        ctx.drawImage(IMAGES.shipTileStern, escX, escDeckY - 48, 96, 135);
+        ctx.drawImage(IMAGES.shipTileBow, escX + 94, escDeckY - 19, 92, 98);
+      }
+
+      // ASSEMBLE WALKABLE PIRATE IRONCLAD GUN DECK 100% FROM 0° MODULAR STEEL TILES!
+      // 1) Left Raked Steel Pirate Bow (worldX = 124 .. 280, flipped left so pointed bow faces left!)
+      if (IMAGES.shipTileBow) {
+        ctx.save();
+        ctx.translate(Math.round(280 - state.cameraX), deckY - 32);
+        ctx.scale(-1, 1);
+        ctx.drawImage(IMAGES.shipTileBow, 0, 0, 156, 168);
+        ctx.restore();
+      }
+
+      // 2) 6 x 128px Modular 0° Steel Hull & Walkable Flat Gun Deck Tiles (worldX = 280 .. 1048, top edge = deckY!)
+      for (let col = 0; col < 6; col++) {
+        const tx = Math.round(280 + col * 128 - state.cameraX);
+        if (IMAGES.shipTileRail) ctx.drawImage(IMAGES.shipTileRail, tx, deckY - 25);
+        const hullTile = (col % 2 === 1) ? IMAGES.shipTilePorthole : IMAGES.shipTileSteel;
+        if (hullTile) ctx.drawImage(hullTile, tx, deckY);
+        if (IMAGES.shipTileBeam) ctx.drawImage(IMAGES.shipTileBeam, tx, deckY);
+      }
+
+      // 3) Armored Pirate Twin-Smokestack Bridge Superstructure seated FLUSH on deckY (worldX = 710 .. 906)
+      if (IMAGES.pirSuperstruct) {
+        const supX = Math.round(712 - state.cameraX);
+        ctx.drawImage(IMAGES.pirSuperstruct, supX, deckY - 134, 196, 134);
+        // Rolling black diesel smoke from twin pirate funnels!
+        for (let fi = 0; fi < 5; fi++) {
+          const age = (state.time * 1.1 + fi * 0.4) % 2.0;
+          ctx.fillStyle = `rgba(22, 24, 28, ${Math.max(0, 0.55 - age * 0.25)})`;
+          ctx.beginPath();
+          ctx.arc(supX + 86 + age * 36, deckY - 136 - age * 24, 9 + age * 8, 0, Math.PI * 2);
+          ctx.arc(supX + 132 + age * 34, deckY - 122 - age * 22, 8 + age * 7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 4) Hatch Opening & Ladder down to Lower Brig (worldX = 340) + Cannon (worldX = 415) + Brass Shell Rack (worldX = 555) + Stern Bollard (worldX = 965)
+      const hx = Math.round(340 - state.cameraX);
+      ctx.fillStyle = '#0d131a';
+      ctx.fillRect(hx - 18, deckY - 4, 36, 10);
+      if (IMAGES.tileLadder) ctx.drawImage(IMAGES.tileLadder, hx - 15, deckY - 6, 30, 26);
+
+      if (IMAGES.pirAmmo) {
+        ctx.drawImage(IMAGES.pirAmmo, Math.round(542 - state.cameraX), deckY - 44, 52, 44);
+      }
+      if (IMAGES.pirCannon) {
+        const recoilDx = (state.cannonFlight.active && state.cannonFlight.t < 0.14) ? 5 : 0;
+        ctx.drawImage(IMAGES.pirCannon, Math.round(388 - state.cameraX + recoilDx), deckY - 62, 92, 62);
+      }
+      if (IMAGES.pirBollard) {
+        ctx.drawImage(IMAGES.pirBollard, Math.round(952 - state.cameraX), deckY - 38, 44, 38);
+      }
+
+      // Churning White Bow Wave Foam cutting the sea at left bow (y = deckY + 102 = 468)
+      const wl = deckY + 102;
+      ctx.fillStyle = 'rgba(240, 249, 255, 0.78)';
+      for (let wi = 0; wi < 7; wi++) {
+        const fx = Math.round(135 + wi * 20 - state.cameraX + Math.sin(state.time * 6 + wi) * 5);
+        ctx.fillRect(fx, wl - 2 + (wi % 2) * 2, 14, 3);
+      }
+
+      // 5) Pirate Deck Crew & Heroes ALL Standing 100% FLUSH on deckY!
+      if (IMAGES.pirBattleCrew) {
+        state.pirateDeckCrew.forEach((pc, idx) => {
+          const px = Math.round(pc.x - state.cameraX);
+          const bob = pc.spd > 0 ? Math.round(Math.abs(Math.sin(state.time * 9 + idx)) * 2) : 0;
+          ctx.save();
+          ctx.translate(px, deckY - bob);
+          if (pc.dir < 0) ctx.scale(-1, 1);
+          ctx.drawImage(IMAGES.pirBattleCrew, pc.col * 80, 0, 80, 96, -40, -92, 80, 96);
+          ctx.restore();
+        });
+      }
+
+      if (state.flags.freedSanqiFromBrig && state.partner.active && state.partner.plane === 'deck') {
+        const pt = state.partner;
+        const pClimb = pt.mode === 'climb';
+        const pf = pClimb ? (10 + Math.floor(pt.climbDist / CLIMB_STRIDE_PX) % 4) : (pt.moving ? Math.floor(pt.walkDist / WALK_STRIDE_PX) % 8 : 8);
+        drawHeroSprite(IMAGES.sanqi, pf, pt.x - state.cameraX, pt.y + deckBob, pt.face, 1, pClimb, 1.3, !pt.moving);
+      }
+
+      let f = 8;
+      if (p.actionTimer > 0) f = p.actionFrame;
+      else if (p.moving) f = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
+      drawHeroSprite(IMAGES.xiaoxi, f, p.x - state.cameraX, deckY, p.face, 1, false, 0.2, !p.moving && p.actionTimer <= 0);
+
+      if (state.flags.carryingCannonShell && IMAGES.uiItems) {
+        ctx.drawImage(IMAGES.uiItems, 10 * 40, 0, 40, 40, Math.round(p.x - state.cameraX - 14), deckY - 102, 28, 28);
+      }
+
+      // Live Ballistic Cannonball Arc & Explosions
+      if (state.cannonFlight.active) {
+        const cf = state.cannonFlight;
+        const u = Math.min(1, cf.t / cf.dur);
+        const curX = cf.startX + (cf.endX - cf.startX) * u;
+        const curY = cf.startY + (cf.endY - cf.startY) * u - Math.sin(u * Math.PI) * 74;
+
+        if (cf.t < 0.14) {
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath(); ctx.arc(cf.startX - 18, cf.startY, 20, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath(); ctx.arc(cf.startX - 12, cf.startY, 12, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let s = Math.max(0, u - 0.22); s <= u; s += 0.04) {
+          const tx = cf.startX + (cf.endX - cf.startX) * s;
+          const ty = cf.startY + (cf.endY - cf.startY) * s - Math.sin(s * Math.PI) * 74;
+          if (s === Math.max(0, u - 0.22)) ctx.moveTo(tx, ty); else ctx.lineTo(tx, ty);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath(); ctx.arc(curX, curY, 6, 0, Math.PI * 2); ctx.fill();
+      }
+
+      state.explosions.forEach((exObj) => {
+        const pRatio = exObj.t / exObj.maxT;
+        if (exObj.isSplash) {
+          const sh = Math.sin(pRatio * Math.PI) * 58;
+          ctx.fillStyle = `rgba(224, 242, 254, ${1 - pRatio})`;
+          ctx.fillRect(exObj.x - 7, exObj.y - sh, 14, sh);
+        } else {
+          const rad = 14 + pRatio * 54;
+          ctx.fillStyle = `rgba(249, 115, 22, ${1 - pRatio})`;
+          ctx.beginPath(); ctx.arc(exObj.x, exObj.y, rad, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = `rgba(254, 240, 138, ${Math.max(0, 0.9 - pRatio * 1.2)})`;
+          ctx.beginPath(); ctx.arc(exObj.x, exObj.y, rad * 0.52, 0, Math.PI * 2); ctx.fill();
+        }
+      });
+
+      // Foreground Sea Waterline Wash over Lower Hull (y >= wl)
+      const subG = ctx.createLinearGradient(0, wl, 0, 540);
+      subG.addColorStop(0, 'rgba(38, 56, 64, 0.68)');
+      subG.addColorStop(1, 'rgba(11, 19, 26, 0.92)');
+      ctx.fillStyle = subG;
+      ctx.fillRect(0, wl, 960, 540 - wl);
+
+      if (state.cannonAim.active) {
+        ctx.fillStyle = 'rgba(5, 9, 15, 0.50)';
+        ctx.fillRect(0, 0, 960, 540);
+        const targetX = ex + 132, targetY = ey + 92;
+        ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
+        ctx.strokeRect(targetX - 38, targetY - 26, 76, 52);
+        ctx.fillStyle = '#fde68a'; ctx.font = 'bold 12px "Inter", "Noto Sans SC", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('敌舰弱点：蒸汽轮机舱', targetX, targetY - 34);
+
+        const rx = targetX + Math.sin(state.cannonAim.reticlePhase) * 82;
+        const ry = targetY + Math.cos(state.cannonAim.reticlePhase * 1.3) * 14;
+        ctx.strokeStyle = '#ef4444';
+        ctx.beginPath(); ctx.arc(rx, ry, 16, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(rx - 22, ry); ctx.lineTo(rx + 22, ry); ctx.moveTo(rx, ry - 22); ctx.lineTo(rx, ry + 22); ctx.stroke();
+
+        ctx.fillStyle = '#171f28'; ctx.fillRect(270, 464, 420, 42);
+        ctx.fillStyle = '#fef3c7'; ctx.font = 'bold 13px "Inter", "Noto Sans SC", sans-serif';
+        ctx.fillText('准星压住【蒸汽轮机舱】时按 [E] 或点击画面发射破甲弹！', 480, 490);
+      }
+    }
+
+    // --- RENDER FINALE: HUMAN-SCALED 0° TILE STARTER BOAT IN DIRECT RPG MODE ---
+    function renderStarterBoatScene() {
+      const sb = state.starterBoat;
+      const geo = getStarterBoatGeometry();
+      state.cameraX = 0; state.cameraY = 0;
+
+      drawRegionalBackdropAndSea(sb.scrollOffset, sb.regionThemeKey);
+
+      const bob = Math.round(Math.sin(state.time * 1.9) * 2);
+      const deckY = geo.upperDeckY + bob;
+      const floorY = geo.lowerFloorY + bob;
+
+      // 1) Calibrated Stern Module (deck_y = 82)
+      if (IMAGES.shipTileStern) ctx.drawImage(IMAGES.shipTileStern, geo.x0, deckY - 82);
+
+      // 2) Modular 128x136 0° Steel Cabin Columns + 25px Hip-High Railing
+      for (let col = 0; col < geo.cols; col++) {
+        const tx = geo.cabinX0 + col * 128;
+        if (IMAGES.shipTileRail) ctx.drawImage(IMAGES.shipTileRail, tx, deckY - 25);
+        const wallImg = (col % 2 === 1) ? IMAGES.shipTilePorthole : IMAGES.shipTileSteel;
+        if (wallImg) ctx.drawImage(wallImg, tx, deckY);
+        if (IMAGES.shipTileBeam) {
+          ctx.drawImage(IMAGES.shipTileBeam, tx, deckY);
+          ctx.drawImage(IMAGES.shipTileBeam, tx, deckY + 136 - 12);
+        }
+      }
+      if (IMAGES.shipTileBulkhead) {
+        ctx.drawImage(IMAGES.shipTileBulkhead, geo.cabinX0, deckY);
+        ctx.drawImage(IMAGES.shipTileBulkhead, geo.cabinX0 + geo.cols * 128 - 14, deckY);
+      }
+
+      // 3) Calibrated Sleek Bow Module (deck_y = 32)
+      if (IMAGES.shipTileBow) ctx.drawImage(IMAGES.shipTileBow, geo.cabinX0 + geo.cols * 128, deckY - 32);
+
+      // 4) Vertical Cabin Hatch Ladder
+      if (IMAGES.tileLadder) ctx.drawImage(IMAGES.tileLadder, geo.ladderX - 16, deckY - 4, 32, 132);
+
+      // 5) Davit-Hung 0° Exploration Skiff
+      if (IMAGES.walkableSkiff) ctx.drawImage(IMAGES.walkableSkiff, geo.x0 + 50, deckY - 36, 128, 48);
+
+      // 6) Human-Scaled Proportional Ship Stations (50px Open Helm, Optional Planter, 74px Bunk, 78px Distiller, 72px Locker)
+      if (IMAGES.propOpenHelm) ctx.drawImage(IMAGES.propOpenHelm, geo.helmX - 18, deckY - IMAGES.propOpenHelm.height);
+      if (sb.hasPlanterBuilt && IMAGES.atollPlanters) {
+        ctx.drawImage(IMAGES.atollPlanters, 0, 0, 82, IMAGES.atollPlanters.height, geo.planterX, deckY - 38, 60, 38);
+      } else {
+        // Subtle dashed steel deck mount pad showing where a planter pot can be built
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+        ctx.strokeRect(geo.planterX + 4, deckY - 4, 38, 4);
+      }
+      if (IMAGES.propBunk2) ctx.drawImage(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height);
+      if (IMAGES.propDistStove) ctx.drawImage(IMAGES.propDistStove, geo.distX, floorY - IMAGES.propDistStove.height);
+      if (IMAGES.propSteelLocker) ctx.drawImage(IMAGES.propSteelLocker, geo.lockerX, floorY - IMAGES.propSteelLocker.height);
+
+      // 7) Draw Non-Controlled Partner AI First (0.92x Full RPG Scale!)
+      const pt = state.partner;
+      const partnerSheet = state.heroId === 'xiaoxi' ? IMAGES.sanqi : IMAGES.xiaoxi;
+      const ptClimb = pt.mode === 'climb';
+      const ptFrame = ptClimb ? (10 + Math.floor(pt.climbDist / CLIMB_STRIDE_PX) % 4) : (pt.moving ? Math.floor(pt.walkDist / WALK_STRIDE_PX) % 8 : 8);
+      drawHeroSprite(partnerSheet, ptFrame, pt.x, pt.y + bob, pt.face, 0.92, ptClimb, 1.6, !pt.moving && !ptClimb);
+      if (!pt.moving && !ptClimb) {
+        ctx.fillStyle = 'rgba(13, 19, 28, 0.78)';
+        ctx.fillRect(Math.round(pt.x - 38), pt.y + bob - 82, 76, 14);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '10px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(pt.task, Math.round(pt.x), pt.y + bob - 74);
+      }
+
+      // 8) Draw Active Player-Controlled Hero (0.92x Full RPG Scale + Subtle Golden Active Marker!)
+      const p = state.player;
+      const playerSheet = state.heroId === 'xiaoxi' ? IMAGES.xiaoxi : IMAGES.sanqi;
+      const pClimb = p.mode === 'climb';
+      const pFrame = pClimb ? (10 + Math.floor(p.climbDist / CLIMB_STRIDE_PX) % 4) : (p.moving ? Math.floor(p.walkDist / WALK_STRIDE_PX) % 8 : 8);
+      drawHeroSprite(playerSheet, pFrame, p.x, p.y + bob, p.face, 0.92, pClimb, 0.3, !p.moving && !pClimb);
+      // Small golden active control chevron above active character's head
+      ctx.fillStyle = '#fbbf24';
+      const chy = p.y + bob - 82 + Math.round(Math.sin(state.time * 4.5) * 1.5);
+      ctx.beginPath();
+      ctx.moveTo(p.x - 4, chy - 4); ctx.lineTo(p.x + 4, chy - 4); ctx.lineTo(p.x, chy + 1);
+      ctx.closePath(); ctx.fill();
+
+      // 9) Regional Waterline Refraction over Lower Keel, Rudder & Ducted Propeller
+      const wl = deckY + 114;
+      const th = REGION_THEMES[sb.regionThemeKey] || REGION_THEMES.atoll_bay;
+      const subG = ctx.createLinearGradient(0, wl, 0, 540);
+      subG.addColorStop(0, th.subTop);
+      subG.addColorStop(1, 'rgba(6, 18, 30, 0.86)');
+      ctx.fillStyle = subG;
+      ctx.fillRect(0, wl, 960, 540 - wl);
+      ctx.fillStyle = th.foam;
+      for (let wx = 0; wx < 960; wx += 18) {
+        ctx.fillRect(wx, wl + Math.round(Math.sin(state.time * 3 + wx * 0.05) * 1.5), 11, 2);
+      }
+    }
+
+    function drawPromptTag(worldX, worldY, text) {
+      const sx = Math.round(worldX - state.cameraX);
+      const sy = Math.round(worldY - state.cameraY + Math.sin(state.time * 4.2) * 1.5);
+      ctx.font = '600 12px "Inter", "Noto Sans SC", sans-serif';
+      const tw = Math.ceil(ctx.measureText(text).width);
+      const bw = tw + 18, bh = 24;
+      const bx = Math.max(8, Math.min(952 - bw, sx - Math.floor(bw / 2)));
+      const by = Math.max(52, sy - bh);
+      state._promptRect = { x: bx, y: by, w: bw, h: bh };
+
+      ctx.fillStyle = '#151c24';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = '#d9a441';
+      ctx.fillRect(bx, by, 3, 3);
+      ctx.fillRect(bx + bw - 3, by, 3, 3);
+      ctx.fillRect(bx, by + bh - 3, 3, 3);
+      ctx.fillRect(bx + bw - 3, by + bh - 3, 3, 3);
+
+      ctx.fillStyle = '#fef3c7';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
+    }
+
+    function renderFrame() {
+      ctx.imageSmoothingEnabled = false;
+      state._promptRect = null;
+
+      if (loadedCount < totalAssets) {
+        ctx.fillStyle = '#081018';
+        ctx.fillRect(0, 0, 960, 540);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '14px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`正在载入《水世界》320×180像素动态CG与戴夫级深潜瓦片资产 (${loadedCount}/${totalAssets})...`, 480, 270);
+        return;
+      }
+
+      if (state.titleOpen) return;
+
+      ctx.save();
+      if (state.screenShake > 0.2) {
+        const jx = (Math.random() - 0.5) * state.screenShake * 1.8;
+        const jy = (Math.random() - 0.5) * state.screenShake * 1.4;
+        ctx.translate(Math.round(jx), Math.round(jy));
+      }
+
+      if (state.segment === 'seg1_lab') renderSeg1Lab();
+      else if (state.segment === 'seg1_dive') renderSeg1Dive();
+      else if (state.segment === 'seg2_homeland') renderSeg2();
+      else if (state.segment === 'seg3_pirate') renderSeg3();
+      else if (state.segment === 'mothership') renderStarterBoatScene();
+
+      // Weather Rain & Night Overlay (STRICTLY DISABLED Underwater in seg1_dive & Closed Brig!)
+      const w = WEATHERS[state.weatherIdx];
+      const isUnderwater = state.segment === 'seg1_dive';
+      const isIndoorBrig = state.segment === 'seg3_pirate' && state.piratePlane === 'brig';
+      const isIndoorLab = state.segment === 'seg1_lab' && state.player.x < 1050;
+      const rainCount = (isUnderwater || isIndoorBrig) ? 0 : (isIndoorLab ? 18 : (state.segment === 'seg1_lab' ? 74 : w.rain));
+
+      if (rainCount > 0) {
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.34)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let i = 0; i < rainCount; i++) {
+          const r = state.rainDrops[i];
+          ctx.moveTo(r.x, r.y);
+          ctx.lineTo(r.x - 4, r.y + r.len);
+        }
+        ctx.stroke();
+      }
+      if (w.mist && !isUnderwater && !isIndoorBrig) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.13)';
+        ctx.fillRect(0, 180, 960, 240);
+      }
+      if (w.night > 0 && !state.cannonAim.active && !isUnderwater && !isIndoorBrig) {
+        ctx.fillStyle = `rgba(6, 12, 24, ${w.night * 0.50})`;
+        ctx.fillRect(0, 0, 960, 540);
+      }
+
+      ctx.restore();
+
+      if (state.nearPrompt && !state.dialogue.open && !state.modalOpen && !state.cgPlayer.open && !state.cannonAim.active && !state.sleepAnim.active) {
+        drawPromptTag(state.nearPrompt.worldX, state.nearPrompt.worldY, state.nearPrompt.label);
+      }
+    }
+
+    // ============================================================================
+    // 13. INPUT & EVENT WIRING
+    // ============================================================================
+    function handlePrimaryInteract() {
+      Sound.unlock();
+      if (state.titleOpen) { startPrologueSequence(); return; }
+      if (state.cgPlayer.open) { advanceCgOverlay(); return; }
+      if (state.modalOpen || state.sleepAnim.active) return;
+      if (state.cannonAim.active) { fireNavalCannonAtTarget(); return; }
+      if (state.dialogue.open) { advanceDialogue(); return; }
+      if (state.nearPrompt && typeof state.nearPrompt.onTrigger === 'function') {
+        state.nearPrompt.onTrigger();
+      }
+    }
+
+    function bindHold(btnId, keyName) {
+      const el = document.getElementById(btnId);
+      if (!el) return;
+      const setH = (v) => { Sound.unlock(); state.keys[keyName] = v; el.classList.toggle('pressed', v); };
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); setH(true); });
+      el.addEventListener('pointerup', () => setH(false));
+      el.addEventListener('pointerleave', () => setH(false));
+      el.addEventListener('pointercancel', () => setH(false));
+    }
+
+    function cycleWeatherTest() {
+      Sound.unlock();
+      state.weatherIdx = (state.weatherIdx + 1) % WEATHERS.length;
+      Sound.talk();
+      showLootToast('water', `天象切换：${WEATHERS[state.weatherIdx].name}`);
+    }
+
+    function setupEvents() {
+      bindHold('btnLeft', 'left');
+      bindHold('btnRight', 'right');
+      bindHold('btnUp', 'up');
+      bindHold('btnDown', 'down');
+
+      document.getElementById('btnStartNewGame').addEventListener('click', () => {
+        Sound.unlock(); Sound.loot(); startPrologueSequence();
+      });
+      document.getElementById('btnTitleChapters').addEventListener('click', () => {
+        Sound.unlock(); Sound.talk();
+        state.titleOpen = false;
+        document.getElementById('titleScreenOverlay').classList.add('hidden');
+        jumpToChapter('seg1_lab');
+        openModal('settings');
+      });
+      document.getElementById('btnTitleAlbum').addEventListener('click', () => {
+        Sound.unlock(); Sound.talk();
+        state.titleOpen = false;
+        document.getElementById('titleScreenOverlay').classList.add('hidden');
+        jumpToChapter('seg1_lab');
+        openModal('album');
+      });
+
+      // Dual-Hero Switcher on Starter Boat RPG Mode!
+      document.getElementById('btnSwitchXiaoxi').addEventListener('click', () => {
+        Sound.unlock(); switchStarterBoatHero('xiaoxi');
+      });
+      document.getElementById('btnSwitchSanqi').addEventListener('click', () => {
+        Sound.unlock(); switchStarterBoatHero('sanqi');
+      });
+
+      document.getElementById('btnInteract').addEventListener('click', () => handlePrimaryInteract());
+      document.getElementById('dialogueStrip').addEventListener('click', () => advanceDialogue());
+      document.getElementById('hudPlateCanvas').addEventListener('click', () => {
+        Sound.unlock(); Sound.talk();
+        state.dossierCharId = state.heroId === 'sanqi' ? 'sanqi' : 'xiaoxi';
+        openModal('character');
+      });
+      document.getElementById('timeWeatherCanvas').addEventListener('click', () => cycleWeatherTest());
+
+      document.getElementById('btnSpatialClose').addEventListener('click', () => closeSpatialContainer());
+      document.getElementById('btnSpatialTakeAll').addEventListener('click', () => {
+        const info = getContainerSlotsByKey(state.activeSpatialContainer);
+        if (!info) return;
+        let moved = 0;
+        info.slots.forEach((s, idx) => {
+          if (s && addItemToSlots(state.pocket, s.id, s.qty)) {
+            info.slots[idx] = null; moved++;
+          }
+        });
+        if (moved > 0) Sound.loot();
+        renderSpatialContainerDom();
+        renderBottomPocketBar();
+      });
+
+      document.getElementById('tbTitleBtn').addEventListener('click', () => { Sound.unlock(); Sound.talk(); openTitleScreen(); });
+      document.getElementById('tbWeatherBtn').addEventListener('click', () => cycleWeatherTest());
+      document.getElementById('hudDossierBtn').addEventListener('click', () => { Sound.unlock(); Sound.talk(); openModal('character'); });
+      document.getElementById('tbBagBtn').addEventListener('click', () => { Sound.unlock(); Sound.talk(); openModal('bag'); });
+      document.getElementById('tbChartBtn').addEventListener('click', () => { Sound.unlock(); Sound.talk(); openModal('chart'); });
+      document.getElementById('tbJournalBtn').addEventListener('click', () => { Sound.unlock(); Sound.talk(); openModal('journal'); });
+      document.getElementById('tbAlbumBtn').addEventListener('click', () => { Sound.unlock(); Sound.talk(); openModal('album'); });
+      document.getElementById('tbSettingsBtn').addEventListener('click', () => { Sound.unlock(); Sound.talk(); openModal('settings'); });
+
+      document.getElementById('closeDossierBtn').addEventListener('click', () => closeModal());
+      document.querySelectorAll('.modal-nav-btn').forEach((b) => {
+        b.addEventListener('click', () => { state.modalView = b.dataset.modalView; Sound.talk(); renderModalContent(); });
+      });
+
+      document.getElementById('nextCgBtn').addEventListener('click', (e) => { e.stopPropagation(); advanceCgOverlay(); });
+      document.getElementById('cgBlackTextLayer').addEventListener('click', () => advanceCgOverlay());
+      document.getElementById('cgViewCanvas').addEventListener('click', () => advanceCgOverlay());
+      document.getElementById('skipCgBtn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cb = state.cgPlayer.onDone;
+        state.cgPlayer.onDone = null;
+        state.cgPlayer.open = false;
+        document.getElementById('cgOverlay').classList.add('hidden');
+        if (state.cgPlayer.singleMode) {
+          if (typeof cb === 'function') cb(); else openModal('album');
+        } else {
+          jumpToChapter('seg1_lab');
+        }
+        renderBottomPocketBar();
+      });
+
+      document.querySelectorAll('.jump-seg-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          Sound.unlock(); Sound.talk();
+          jumpToChapter(b.dataset.jump);
+        });
+      });
+
+      document.getElementById('btnAudio').addEventListener('click', (e) => {
+        Sound.unlock();
+        Sound.muted = !Sound.muted;
+        e.currentTarget.textContent = Sound.muted ? '🔇' : '🔊';
+      });
+
+      canvas.addEventListener('click', (e) => {
+        Sound.unlock();
+        if (state.cannonAim.active) { fireNavalCannonAtTarget(); return; }
+        const rect = canvas.getBoundingClientRect();
+        const cx = ((e.clientX - rect.left) / rect.width) * 960;
+        const cy = ((e.clientY - rect.top) / rect.height) * 540;
+        if (state._promptRect) {
+          const pr = state._promptRect;
+          if (cx >= pr.x - 14 && cx <= pr.x + pr.w + 14 && cy >= pr.y - 14 && cy <= pr.y + pr.h + 14) {
+            handlePrimaryInteract();
+          }
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        Sound.unlock();
+        const k = e.key.toLowerCase();
+        if (state.titleOpen && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault(); startPrologueSequence(); return;
+        }
+        if (e.key === 'Tab' && state.segment === 'mothership' && !state.modalOpen && !state.dialogue.open) {
+          e.preventDefault();
+          switchStarterBoatHero(state.heroId === 'xiaoxi' ? 'sanqi' : 'xiaoxi');
+          return;
+        }
+        if (k === 'a' || e.key === 'ArrowLeft') state.keys.left = true;
+        else if (k === 'd' || e.key === 'ArrowRight') state.keys.right = true;
+        else if (k === 'w' || e.key === 'ArrowUp') { state.keys.up = true; e.preventDefault(); }
+        else if (k === 's' || e.key === 'ArrowDown') { state.keys.down = true; e.preventDefault(); }
+        else if (k === 'e' || e.key === ' ') { e.preventDefault(); handlePrimaryInteract(); }
+        else if (k === 'c' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'character' ? closeModal() : openModal('character'); }
+        else if (k === 'b' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'bag' ? closeModal() : openModal('bag'); }
+        else if (k === 'm' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'chart' ? closeModal() : openModal('chart'); }
+        else if (k === 'j' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'journal' ? closeModal() : openModal('journal'); }
+        else if (k === 'g' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'album' ? closeModal() : openModal('album'); }
+        else if (k === 'o' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'settings' ? closeModal() : openModal('settings'); }
+        else if (e.key === 'Escape') {
+          if (state.activeSpatialContainer) closeSpatialContainer();
+          else if (state.modalOpen) closeModal();
+          else if (state.cgPlayer.open) document.getElementById('skipCgBtn').click();
+          else if (state.dialogue.open) {
+            const pendingFns = (!state.dialogue.choices || state.dialogue.choices.length === 0)
+              ? state.dialogue.lines.slice(state.dialogue.idx).map((l) => l && l.onFinish).filter((fn) => typeof fn === 'function')
+              : [];
+            closeDialogue();
+            pendingFns.forEach((fn) => fn());
+          }
+        } else if (state.dialogue.open && state.dialogue.choices && ['1', '2', '3'].includes(k)) {
+          const ch = state.dialogue.choices[parseInt(k, 10) - 1];
+          if (ch) { Sound.talk(); closeDialogue(); if (typeof ch.onPick === 'function') ch.onPick(); }
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'a' || e.key === 'ArrowLeft') state.keys.left = false;
+        else if (k === 'd' || e.key === 'ArrowRight') state.keys.right = false;
+        else if (k === 'w' || e.key === 'ArrowUp') state.keys.up = false;
+        else if (k === 's' || e.key === 'ArrowDown') state.keys.down = false;
+      });
+    }
+
+    let rafId = null, lastTs = 0;
+    function loop(ts) {
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      updateSimulation(dt);
+      renderFrame();
+      rafId = requestAnimationFrame(loop);
+    }
+
+
+    // Android WebView hardware Back navigation hook & automated test API
+    window.__handleAndroidBack = function () {
+      if (state.activeSpatialContainer) {
+        closeSpatialContainer();
+        return 'MODAL_CLOSED';
+      }
+      if (state.modalOpen) {
+        closeModal();
+        return 'MODAL_CLOSED';
+      }
+      if (state.cgPlayer && state.cgPlayer.open) {
+        const skipBtn = document.getElementById('skipCgBtn');
+        if (skipBtn) skipBtn.click();
+        else {
+          state.cgPlayer.open = false;
+          const ov = document.getElementById('cgOverlay');
+          if (ov) ov.classList.add('hidden');
+        }
+        return 'MODAL_CLOSED';
+      }
+      if (state.dialogue && state.dialogue.open) {
+        const pendingFns = (!state.dialogue.choices || state.dialogue.choices.length === 0)
+          ? state.dialogue.lines.slice(state.dialogue.idx).map((l) => l && l.onFinish).filter((fn) => typeof fn === 'function')
+          : [];
+        closeDialogue();
+        pendingFns.forEach((fn) => fn());
+        return 'MODAL_CLOSED';
+      }
+      return 'ROOT';
+    };
+
+    window.WaterworldRPG = {
+      getState: () => state,
+      jumpToChapter,
+      switchStarterBoatHero,
+      openModal,
+      closeModal,
+      STORY_CGS,
+      SEA_MAP_LANDMARKS
+    };
+
+    window.onload = function () {
+      setupEvents();
+      populateSeaLootAndFish();
+
+      Object.entries(ASSET_PATHS).forEach(([key, url]) => {
+        const img = new Image();
+        img.onload = () => {
+          IMAGES[key] = img;
+          loadedCount++;
+          if (loadedCount === totalAssets) {
+            paintToolbarIcons();
+            openTitleScreen();
+          }
+        };
+        img.onerror = () => { loadedCount++; };
+        img.src = url;
+      });
+
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(loop);
+    };
 })();

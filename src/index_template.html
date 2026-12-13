@@ -3,584 +3,600 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>沉城 Sunken City — 横版侧剖视深海生存与海战 RPG (v1.0 开源素材完整版)</title>
+  <title>水世界 (Waterworld RPG) — 戴夫级深潜 × 320x180动态像素CG × 瓦片海战甲板 × 双角色切换RPG主船完整版</title>
   <style>
-    :root {
-      --bg-abyss: #07111a;
-      --bg-panel: rgba(11, 24, 38, 0.92);
-      --bg-panel-solid: #0d1d2e;
-      --bg-card: rgba(18, 37, 56, 0.9);
-      --border-steel: #2c4d6b;
-      --border-gold: #e0a94f;
-      --accent-cyan: #38bdf8;
-      --accent-teal: #2dd4bf;
-      --accent-amber: #f59e0b;
-      --accent-danger: #ef4444;
-      --accent-green: #22c55e;
-      --accent-purple: #a855f7;
-      --text-main: #e2e8f0;
-      --text-muted: #94a3b8;
-    }
+    :root { color-scheme: dark; }
+    /* Offline-safe critical layout & visibility rules */
+    .hidden { display: none !important; }
+    #viewportWrap { position: relative; width: 100%; overflow: hidden; background: #0a121b; border-radius: 6px; }
+    #titleScreenOverlay, #cgOverlay, #fadeCurtain, #dossierModal { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+    #titleBgCanvas, #cgViewCanvas, #cgBlackTextLayer { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
+    #titleScreenOverlay { z-index: 30; display: flex; flex-direction: column; justify-content: space-between; padding: 24px; }
+    #titleBgCanvas { z-index: -1; }
+    #minimalHud { position: absolute; top: 8px; left: 8px; z-index: 10; display: flex; flex-direction: column; gap: 6px; }
+    #minimalHud > div:first-child, #dualHeroSwitcher { display: flex; align-items: flex-start; gap: 6px; }
+    #topRightToolbar { position: absolute; top: 8px; right: 10px; z-index: 10; display: flex; align-items: center; gap: 6px; }
+    #spatialContainerPopup { position: absolute; z-index: 20; width: 186px; padding: 8px; }
+    #spatialGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+    #bottomPocketBar { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); z-index: 10; display: flex; align-items: center; gap: 4px; padding: 4px 8px; }
+    #pocketSlotsWrap { display: flex; align-items: center; gap: 4px; }
+    #lootToast { position: absolute; top: 56px; right: 12px; z-index: 20; display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
+    #dialogueLayer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; padding: 0 16px 6px; }
+    #dialogueStrip { position: relative; display: flex; align-items: center; min-height: 72px; padding: 10px 24px; }
+    #bustContainer { position: relative; width: 118px; flex-shrink: 0; align-self: flex-end; }
+    #bustCanvas { position: absolute; bottom: -10px; left: -10px; width: 130px; height: auto; }
+    #dossierModal { z-index: 30; background: rgba(0,0,0,0.78); display: flex; align-items: center; justify-content: center; padding: 14px; }
+    #modalPlaqueCard { width: 100%; max-width: 830px; padding: 18px; border-radius: 6px; }
     * {
       box-sizing: border-box;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
-    html, body {
+    body {
       margin: 0;
       padding: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: var(--bg-abyss);
-      color: var(--text-main);
-      font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      background: #070c12;
+      color: #ebe6dc;
+      font-family: 'Inter', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
     }
-    img.px-icon {
+    .pixel-canvas {
       image-rendering: pixelated;
       image-rendering: crisp-edges;
-      width: 20px;
-      height: 20px;
-      vertical-align: middle;
-      flex-shrink: 0;
-    }
-    #app-root {
-      position: relative;
-      width: 100vw;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      background: #061019;
-    }
-    /* Top Minimalist HUD Bar */
-    #top-hud {
-      z-index: 20;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 10px;
-      background: linear-gradient(180deg, rgba(8, 18, 29, 0.96), rgba(10, 22, 36, 0.86));
-      border-bottom: 1px solid var(--border-steel);
-      flex-wrap: wrap;
-      min-height: 48px;
-    }
-    .hud-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .res-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: rgba(15, 32, 49, 0.9);
-      border: 1px solid rgba(56, 189, 248, 0.22);
-      font-size: 12px;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .res-pill.precious {
-      border-color: rgba(224, 169, 79, 0.45);
-      color: #fde68a;
-    }
-    .res-pill.danger {
-      border-color: rgba(239, 68, 68, 0.5);
-      color: #fca5a5;
-    }
-    .zone-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 6px;
-      background: rgba(20, 46, 70, 0.95);
-      border: 1px solid var(--border-gold);
-      font-size: 12px;
-      font-weight: 700;
-      color: #fef3c7;
-    }
-    .hud-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-      min-height: 34px;
-      padding: 4px 10px;
-      border-radius: 7px;
-      border: 1px solid var(--border-steel);
-      background: rgba(20, 41, 63, 0.92);
-      color: var(--text-main);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
-    }
-    .hud-btn:hover {
-      background: rgba(32, 65, 98, 0.96);
-      border-color: var(--accent-cyan);
-    }
-    .hud-btn:active {
-      transform: scale(0.97);
-    }
-    .hud-btn.primary {
-      background: linear-gradient(135deg, #0ea5e9, #0284c7);
-      border-color: #7dd3fc;
-      color: #fff;
-    }
-    .hud-btn.amber {
-      background: linear-gradient(135deg, #d97706, #b45309);
-      border-color: #fcd34d;
-      color: #fff;
-    }
-    .hud-btn.danger {
-      background: linear-gradient(135deg, #dc2626, #991b1b);
-      border-color: #fca5a5;
-      color: #fff;
-    }
-    .hud-btn.teal {
-      background: linear-gradient(135deg, #0d9488, #0f766e);
-      border-color: #5eead4;
-      color: #fff;
-    }
-    /* Main Canvas Stage */
-    #canvas-wrap {
-      position: relative;
-      flex: 1;
-      width: 100%;
-      overflow: hidden;
-      background: #040b12;
-    }
-    #game-canvas {
       display: block;
       width: 100%;
-      height: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+      background: #0a121b;
+    }
+    .album-cv { width: 100%; height: auto; display: block; }
+    .pixel-img {
       image-rendering: pixelated;
       image-rendering: crisp-edges;
+    }
+    .smooth-img {
+      image-rendering: auto;
+    }
+    .plaque-modal {
+      background-color: #1a2027;
+      background-size: 100% 100%;
+      background-repeat: no-repeat;
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.84);
+    }
+    .rivet-box {
+      background: #171e26;
+      box-shadow:
+        inset 0 2px 0 rgba(255, 224, 150, 0.14),
+        inset 0 -2px 0 rgba(0, 0, 0, 0.72),
+        0 6px 18px rgba(0, 0, 0, 0.72);
+    }
+    .pixel-slot {
+      background: #131920;
+      box-shadow: inset 0 2px 0 rgba(0,0,0,0.72), inset 0 -1px 0 rgba(255,255,255,0.07);
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+    .pixel-slot:hover {
+      background: #1d2733;
+      transform: translateY(-1px);
+    }
+    .pixel-slot.selected {
+      background: #263748;
+      box-shadow: inset 0 0 0 2px #d9a441;
+    }
+    .pixel-pill {
+      background: #232b35;
+      box-shadow: 0 3px 0 #0c1016;
+      color: #eae3d5;
+      transition: transform 0.08s ease, filter 0.12s ease;
+    }
+    .pixel-pill:hover { filter: brightness(1.15); }
+    .pixel-pill:active, .pixel-pill.active {
+      background: #35495c;
+      color: #ffd97d;
+      transform: translateY(1px);
+      box-shadow: 0 2px 0 #0c1016;
+    }
+    .hero-switch-chip {
+      background: #161d25;
+      box-shadow: 0 3px 0 #090d12, inset 0 1px 0 rgba(255,255,255,0.08);
+      transition: transform 0.1s ease, background 0.12s ease;
+    }
+    .hero-switch-chip.active {
+      background: #283a4c;
+      box-shadow: 0 3px 0 #090d12, inset 0 0 0 2px #e0a943;
+    }
+    .toolbar-icon-btn {
+      width: 36px;
+      height: 36px;
+      transition: transform 0.12s ease, filter 0.12s ease;
+      filter: drop-shadow(0 3px 4px rgba(0,0,0,0.7));
+    }
+    .toolbar-icon-btn:hover {
+      transform: translateY(-2px) scale(1.06);
+      filter: brightness(1.16) drop-shadow(0 4px 6px rgba(0,0,0,0.8));
+    }
+    .dpad-pad {
+      background: #1a232e;
+      box-shadow: 0 3px 0 #0a0e14;
+      color: #dce7f2;
       touch-action: none;
     }
-    /* Contextual Floating Sub-HUD (4-budget dive / battle speed / skiff return) */
-    #sub-hud-overlay {
-      position: absolute;
-      top: 10px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 15;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
-      border-radius: 10px;
-      background: rgba(7, 17, 28, 0.88);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      pointer-events: auto;
-      flex-wrap: wrap;
-      justify-content: center;
-      max-width: 96vw;
+    .dpad-pad:active, .dpad-pad.pressed {
+      background: #2b4257;
+      color: #fde68a;
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 #0a0e14;
     }
-    .meter-mini {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 12px;
-      font-weight: 600;
+    /* Self-contained offline reset & utility classes (Zero external CDN requests!) */
+    h1, h2, h3, h4, p { margin: 0; }
+    button { border: 0; margin: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+    .relative { position: relative; }
+    .absolute { position: absolute; }
+    .inset-0 { top: 0; right: 0; bottom: 0; left: 0; }
+    .inset-x-0 { left: 0; right: 0; }
+    .top-2 { top: 0.5rem; }
+    .top-14 { top: 3.5rem; }
+    .bottom-0 { bottom: 0; }
+    .bottom-0\.5 { bottom: 0.125rem; }
+    .bottom-1\.5 { bottom: 0.375rem; }
+    .bottom-\[-10px\] { bottom: -10px; }
+    .left-2 { left: 0.5rem; }
+    .left-1\/2 { left: 50%; }
+    .left-\[-10px\] { left: -10px; }
+    .right-0\.5 { right: 0.125rem; }
+    .right-1 { right: 0.25rem; }
+    .right-2 { right: 0.5rem; }
+    .right-2\.5 { right: 0.625rem; }
+    .right-3 { right: 0.75rem; }
+    .-translate-x-1\/2 { transform: translateX(-50%); }
+    .-z-10 { z-index: -10; }
+    .z-10 { z-index: 10; }
+    .z-20 { z-index: 20; }
+    .z-30 { z-index: 30; }
+    .inline-block { display: inline-block; }
+    .flex { display: flex; }
+    .flex-col { flex-direction: column; }
+    .flex-wrap { flex-wrap: wrap; }
+    .flex-1 { flex: 1 1 0%; }
+    .shrink-0 { flex-shrink: 0; }
+    .items-start { align-items: flex-start; }
+    .items-center { align-items: center; }
+    .items-end { align-items: flex-end; }
+    .items-baseline { align-items: baseline; }
+    .justify-center { justify-content: center; }
+    .justify-between { justify-content: space-between; }
+    .self-end { align-self: flex-end; }
+    .grid { display: grid; }
+    .grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+    .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .gap-1 { gap: 0.25rem; }
+    .gap-1\.5 { gap: 0.375rem; }
+    .gap-2 { gap: 0.5rem; }
+    .gap-2\.5 { gap: 0.625rem; }
+    .gap-3 { gap: 0.75rem; }
+    .gap-4 { gap: 1rem; }
+    .w-full { width: 100%; }
+    .w-auto { width: auto; }
+    .w-6 { width: 1.5rem; }
+    .w-7 { width: 1.75rem; }
+    .w-8 { width: 2rem; }
+    .w-9 { width: 2.25rem; }
+    .w-11 { width: 2.75rem; }
+    .w-\[98px\] { width: 98px; }
+    .w-\[108px\] { width: 108px; }
+    .w-\[114px\] { width: 114px; }
+    .w-\[186px\] { width: 186px; }
+    .w-\[192px\] { width: 192px; }
+    .min-w-0 { min-width: 0; }
+    .max-w-xl { max-width: 36rem; }
+    .max-w-2xl { max-width: 42rem; }
+    .max-w-\[250px\] { max-width: 250px; }
+    .max-w-\[265px\] { max-width: 265px; }
+    .max-w-\[430px\] { max-width: 430px; }
+    .max-w-\[700px\] { max-width: 700px; }
+    .max-w-\[740px\] { max-width: 740px; }
+    .max-w-\[830px\] { max-width: 830px; }
+    .max-w-\[1060px\] { max-width: 1060px; }
+    .h-full { height: 100%; }
+    .h-auto { height: auto; }
+    .h-6 { height: 1.5rem; }
+    .h-7 { height: 1.75rem; }
+    .h-8 { height: 2rem; }
+    .h-10 { height: 2.5rem; }
+    .h-11 { height: 2.75rem; }
+    .h-\[56px\] { height: 56px; }
+    .h-\[198px\] { height: 198px; }
+    .h-\[205px\] { height: 205px; }
+    .min-h-screen { min-height: 100vh; }
+    .min-h-\[64px\] { min-height: 64px; }
+    .min-h-\[295px\] { min-height: 295px; }
+    .p-1\.5 { padding: 0.375rem; }
+    .p-2 { padding: 0.5rem; }
+    .p-2\.5 { padding: 0.625rem; }
+    .p-3 { padding: 0.75rem; }
+    .p-3\.5 { padding: 0.875rem; }
+    .p-5 { padding: 1.25rem; }
+    .p-6 { padding: 1.5rem; }
+    .px-1 { padding-left: 0.25rem; padding-right: 0.25rem; }
+    .px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; }
+    .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+    .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
+    .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+    .px-3\.5 { padding-left: 0.875rem; padding-right: 0.875rem; }
+    .px-4 { padding-left: 1rem; padding-right: 1rem; }
+    .px-5 { padding-left: 1.25rem; padding-right: 1.25rem; }
+    .px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+    .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+    .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+    .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+    .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+    .py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+    .pt-1 { padding-top: 0.25rem; }
+    .pt-2 { padding-top: 0.5rem; }
+    .pt-2\.5 { padding-top: 0.625rem; }
+    .pt-6 { padding-top: 1.5rem; }
+    .pb-1 { padding-bottom: 0.25rem; }
+    .pb-1\.5 { padding-bottom: 0.375rem; }
+    .pb-2 { padding-bottom: 0.5rem; }
+    .pb-3\.5 { padding-bottom: 0.875rem; }
+    .pl-0\.5 { padding-left: 0.125rem; }
+    .pl-1 { padding-left: 0.25rem; }
+    .pr-3 { padding-right: 0.75rem; }
+    .mt-0\.5 { margin-top: 0.125rem; }
+    .mt-1 { margin-top: 0.25rem; }
+    .mt-6 { margin-top: 1.5rem; }
+    .mb-0\.5 { margin-bottom: 0.125rem; }
+    .mb-1 { margin-bottom: 0.25rem; }
+    .mb-1\.5 { margin-bottom: 0.375rem; }
+    .mb-2 { margin-bottom: 0.5rem; }
+    .mb-2\.5 { margin-bottom: 0.625rem; }
+    .ml-1 { margin-left: 0.25rem; }
+    .ml-2 { margin-left: 0.5rem; }
+    .mr-0\.5 { margin-right: 0.125rem; }
+    .mr-1\.5 { margin-right: 0.375rem; }
+    .rounded-sm { border-radius: 0.125rem; }
+    .rounded { border-radius: 0.25rem; }
+    .rounded-md { border-radius: 0.375rem; }
+    .overflow-hidden { overflow: hidden; }
+    .pointer-events-none { pointer-events: none; }
+    .pointer-events-auto { pointer-events: auto; }
+    .cursor-pointer { cursor: pointer; }
+    .cursor-crosshair { cursor: crosshair; }
+    .text-left { text-align: left; }
+    .text-center { text-align: center; }
+    .font-medium { font-weight: 500; }
+    .font-semibold { font-weight: 600; }
+    .font-bold { font-weight: 700; }
+    .font-extrabold { font-weight: 800; }
+    .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .text-\[9px\] { font-size: 9px; }
+    .text-\[10px\] { font-size: 10px; }
+    .text-\[11px\] { font-size: 11px; }
+    .text-xs { font-size: 0.75rem; line-height: 1rem; }
+    .text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+    .text-base { font-size: 1rem; line-height: 1.5rem; }
+    .text-2xl { font-size: 1.5rem; line-height: 2rem; }
+    .leading-none { line-height: 1; }
+    .leading-tight { line-height: 1.25; }
+    .leading-relaxed { line-height: 1.625; }
+    .leading-loose { line-height: 2; }
+    .tracking-wider { letter-spacing: 0.05em; }
+    .tracking-widest { letter-spacing: 0.1em; }
+    .tracking-\[0\.18em\] { letter-spacing: 0.18em; }
+    .tracking-\[0\.26em\] { letter-spacing: 0.26em; }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .whitespace-pre-line { white-space: pre-line; }
+    .bg-\[#030508\] { background-color: #030508; }
+    .bg-\[#04070b\] { background-color: #04070b; }
+    .bg-\[#070c12\] { background-color: #070c12; }
+    .bg-\[#0a121b\] { background-color: #0a121b; }
+    .bg-\[#0f1620\] { background-color: #0f1620; }
+    .bg-\[#101720\] { background-color: #101720; }
+    .bg-black\/78 { background-color: rgba(0, 0, 0, 0.78); }
+    .bg-gradient-to-b.from-black\/75.to-transparent { background-image: linear-gradient(to bottom, rgba(0,0,0,0.75), transparent); }
+    .bg-gradient-to-t.from-black\/92.via-black\/75.to-transparent { background-image: linear-gradient(to top, rgba(0,0,0,0.92), rgba(0,0,0,0.75), transparent); }
+    .backdrop-blur-\[2px\] { backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+    .text-\[#ede7da\] { color: #ede7da; }
+    .text-\[#f2eadb\] { color: #f2eadb; }
+    .text-\[#f3eee4\] { color: #f3eee4; }
+    .text-\[#f4efe4\] { color: #f4efe4; }
+    .text-\[#f7f1e3\] { color: #f7f1e3; }
+    .text-amber-100 { color: #fef3c7; }
+    .text-amber-100\/95 { color: rgba(254, 243, 199, 0.95); }
+    .text-amber-200 { color: #fde68a; }
+    .text-amber-200\/75 { color: rgba(253, 230, 138, 0.75); }
+    .text-amber-200\/85 { color: rgba(253, 230, 138, 0.85); }
+    .text-amber-200\/90 { color: rgba(253, 230, 138, 0.9); }
+    .text-amber-300 { color: #fcd34d; }
+    .text-amber-300\/75 { color: rgba(252, 211, 77, 0.75); }
+    .text-amber-300\/90 { color: rgba(252, 211, 77, 0.9); }
+    .text-emerald-300 { color: #6ee7b7; }
+    .text-cyan-300 { color: #67e8f9; }
+    .text-sky-300 { color: #7dd3fc; }
+    .text-sky-200\/85 { color: rgba(186, 230, 253, 0.85); }
+    .text-slate-100 { color: #f1f5f9; }
+    .text-slate-300 { color: #cbd5e1; }
+    .text-slate-400 { color: #94a3b8; }
+    .text-slate-600 { color: #475569; }
+    .opacity-0 { opacity: 0; }
+    .shadow-xl { box-shadow: 0 20px 25px -5px rgba(0,0,0,0.45); }
+    .shadow-2xl { box-shadow: 0 25px 50px -12px rgba(0,0,0,0.65); }
+    .drop-shadow-\[0_3px_0_\#090d12\] { filter: drop-shadow(0 3px 0 #090d12); }
+    .transition { transition: all 0.15s ease; }
+    .transition-opacity { transition: opacity 0.25s ease; }
+    .duration-200 { transition-duration: 200ms; }
+    .duration-300 { transition-duration: 300ms; }
+    .hover\:brightness-110:hover { filter: brightness(1.1); }
+    @keyframes twPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    .animate-pulse { animation: twPulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+    @media (min-width: 640px) {
+      .sm\:inline { display: inline; }
+      .sm\:flex-row { flex-direction: row; }
+      .sm\:items-end { align-items: flex-end; }
+      .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .sm\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .sm\:grid-cols-12 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+      .sm\:col-span-5 { grid-column: span 5 / span 5; }
+      .sm\:col-span-7 { grid-column: span 7 / span 7; }
+      .sm\:gap-1\.5 { gap: 0.375rem; }
+      .sm\:gap-2 { gap: 0.5rem; }
+      .sm\:gap-2\.5 { gap: 0.625rem; }
+      .sm\:w-7 { width: 1.75rem; }
+      .sm\:w-10 { width: 2.5rem; }
+      .sm\:w-\[122px\] { width: 122px; }
+      .sm\:w-\[134px\] { width: 134px; }
+      .sm\:w-\[138px\] { width: 138px; }
+      .sm\:w-\[238px\] { width: 238px; }
+      .sm\:h-7 { height: 1.75rem; }
+      .sm\:h-10 { height: 2.5rem; }
+      .sm\:min-h-\[76px\] { min-height: 76px; }
+      .sm\:min-h-\[340px\] { min-height: 340px; }
+      .sm\:p-3 { padding: 0.75rem; }
+      .sm\:p-4 { padding: 1rem; }
+      .sm\:p-5 { padding: 1.25rem; }
+      .sm\:p-8 { padding: 2rem; }
+      .sm\:px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+      .sm\:px-7 { padding-left: 1.75rem; padding-right: 1.75rem; }
+      .sm\:px-8 { padding-left: 2rem; padding-right: 2rem; }
+      .sm\:px-16 { padding-left: 4rem; padding-right: 4rem; }
+      .sm\:py-3\.5 { padding-top: 0.875rem; padding-bottom: 0.875rem; }
+      .sm\:mt-3 { margin-top: 0.75rem; }
+      .sm\:mb-3 { margin-bottom: 0.75rem; }
+      .sm\:text-\[10px\] { font-size: 10px; }
+      .sm\:text-\[11px\] { font-size: 11px; }
+      .sm\:text-\[13px\] { font-size: 13px; }
+      .sm\:text-\[14px\] { font-size: 14px; }
+      .sm\:text-xs { font-size: 0.75rem; line-height: 1rem; }
+      .sm\:text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+      .sm\:text-base { font-size: 1rem; line-height: 1.5rem; }
+      .sm\:text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+      .sm\:text-4xl { font-size: 2.25rem; line-height: 2.5rem; }
     }
-    .meter-track {
-      width: 68px;
-      height: 8px;
-      background: rgba(15, 23, 42, 0.95);
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      border-radius: 4px;
-      overflow: hidden;
-    }
-    .meter-fill {
-      height: 100%;
-      transition: width 0.1s linear;
-    }
-    /* Toast Banner */
-    #toast-stack {
-      position: absolute;
-      top: 58px;
-      right: 12px;
-      z-index: 25;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      pointer-events: none;
-      max-width: 320px;
-    }
-    .toast-item {
-      padding: 8px 12px;
-      border-radius: 8px;
-      background: rgba(9, 22, 36, 0.94);
-      border-left: 4px solid var(--accent-cyan);
-      box-shadow: 0 6px 18px rgba(0,0,0,0.45);
-      font-size: 12px;
-      line-height: 1.4;
-      color: #f1f5f9;
-      animation: fadeSlide 0.22s ease-out;
-    }
-    .toast-item.warn { border-left-color: var(--accent-amber); }
-    .toast-item.danger { border-left-color: var(--accent-danger); }
-    .toast-item.good { border-left-color: var(--accent-green); }
-    @keyframes fadeSlide {
-      from { opacity: 0; transform: translateX(16px); }
-      to { opacity: 1; transform: translateX(0); }
-    }
-    /* Fishing Dual-Bar Overlay Widget */
-    #fishing-overlay {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      z-index: 22;
-      width: min(380px, 92vw);
-      padding: 14px 16px;
-      border-radius: 12px;
-      background: rgba(8, 20, 33, 0.96);
-      border: 2px solid var(--border-gold);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
-      display: none;
-    }
-    /* Bottom Contextual Action Dock (48px touch-ready) */
-    #bottom-dock {
-      z-index: 20;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 12px;
-      background: linear-gradient(0deg, rgba(7, 16, 26, 0.98), rgba(11, 24, 38, 0.92));
-      border-top: 1px solid var(--border-steel);
-      flex-wrap: wrap;
-      min-height: 58px;
-    }
-    .dock-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      min-height: 42px;
-      padding: 6px 14px;
-      border-radius: 8px;
-      border: 1px solid var(--border-steel);
-      background: rgba(21, 44, 68, 0.95);
-      color: #f8fafc;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.12s ease;
-    }
-    .dock-btn:hover:not(:disabled) {
-      border-color: var(--accent-cyan);
-      background: rgba(30, 64, 98, 0.98);
-    }
-    .dock-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-    .dock-btn.action-dive {
-      background: linear-gradient(135deg, #0284c7, #0369a1);
-      border-color: #38bdf8;
-    }
-    .dock-btn.action-skiff {
-      background: linear-gradient(135deg, #0d9488, #0f766e);
-      border-color: #2dd4bf;
-    }
-    .dock-btn.action-battle {
-      background: linear-gradient(135deg, #dc2626, #b91c1c);
-      border-color: #f87171;
-    }
-    .dock-btn.action-board {
-      background: linear-gradient(135deg, #d97706, #b45309);
-      border-color: #fbbf24;
-    }
-    /* Clean On-Demand Modal System (Zero Primary Clutter) */
-    #modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 40;
-      background: rgba(3, 9, 15, 0.78);
-      backdrop-filter: blur(3px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 12px;
-    }
-    #modal-card {
-      width: min(820px, 96vw);
-      max-height: 90vh;
-      display: flex;
-      flex-direction: column;
-      background: var(--bg-panel-solid);
-      border: 1px solid var(--border-gold);
-      border-radius: 12px;
-      box-shadow: 0 20px 50px rgba(0,0,0,0.75);
-      overflow: hidden;
-    }
-    #modal-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px;
-      background: rgba(18, 38, 58, 0.95);
-      border-bottom: 1px solid var(--border-steel);
-    }
-    #modal-title {
-      font-size: 16px;
-      font-weight: 800;
-      color: #fef3c7;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    #modal-body {
-      padding: 14px 16px;
-      overflow-y: auto;
-      font-size: 13px;
-      line-height: 1.5;
-    }
-    .tab-bar {
-      display: flex;
-      gap: 6px;
-      margin-bottom: 12px;
-      flex-wrap: wrap;
-    }
-    .tab-pill {
-      padding: 6px 12px;
-      border-radius: 7px;
-      border: 1px solid var(--border-steel);
-      background: rgba(15, 31, 48, 0.9);
-      color: var(--text-muted);
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .tab-pill.active {
-      background: rgba(14, 165, 233, 0.22);
-      border-color: var(--accent-cyan);
-      color: #fff;
-    }
-    .grid-cards {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 10px;
-    }
-    .info-card {
-      padding: 10px 12px;
-      border-radius: 9px;
-      background: var(--bg-card);
-      border: 1px solid rgba(56, 189, 248, 0.2);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .info-card h4 {
-      margin: 0;
-      font-size: 14px;
-      color: #f8fafc;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .tag-chip {
-      display: inline-block;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-weight: 700;
-      background: rgba(56, 189, 248, 0.16);
-      color: #7dd3fc;
-    }
-    .tag-chip.pos { background: rgba(34, 197, 94, 0.18); color: #86efac; }
-    .tag-chip.neg { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
-    .tag-chip.gold { background: rgba(245, 158, 11, 0.2); color: #fde68a; }
-    /* Touch Virtual D-Pad for Mobile / Tablet Diving */
-    #touch-pad {
-      position: absolute;
-      left: 14px;
-      bottom: 14px;
-      z-index: 18;
-      display: none;
-      grid-template-columns: repeat(3, 44px);
-      grid-template-rows: repeat(3, 44px);
-      gap: 4px;
-    }
-    .dpad-btn {
-      border-radius: 8px;
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      background: rgba(10, 25, 41, 0.78);
-      color: #e2e8f0;
-      font-size: 16px;
-      font-weight: 800;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-    .dpad-btn:active {
-      background: rgba(14, 165, 233, 0.55);
-    }
-    @media (max-width: 720px) {
-      .hide-sm { display: none !important; }
-      #top-hud { padding: 4px 6px; gap: 4px; }
-      .res-pill { padding: 2px 6px; font-size: 11px; }
-      .dock-btn { padding: 5px 10px; font-size: 12px; min-height: 38px; }
+    @media (min-width: 768px) {
+      .md\:inline-block { display: inline-block; }
     }
   </style>
 </head>
-<body>
-  <div id="app-root">
-    <!-- Top Minimalist Bar -->
-    <header id="top-hud">
-      <div class="hud-group">
-        <div class="zone-badge" id="hud-zone-badge" title="当前海域与东向山巅航程">
-          <img class="px-icon" id="ico-compass" alt="" />
-          <span id="hud-zone-text">浅滩沉郊 · 180m</span>
-        </div>
-        <div class="res-pill" id="hud-weather-pill" title="当前海况与风暴翻底窗口">
-          <img class="px-icon" id="ico-weather" alt="" />
-          <span id="hud-weather-text">晴朗微流</span>
-        </div>
-        <div class="res-pill precious" id="hud-clue-pill" title="主线三源陆地线索（集齐3源并航至4400m+登顶山巅）">
-          <img class="px-icon" id="ico-logbook" alt="" />
-          <span id="hud-clue-text">陆地线索 0/3</span>
-        </div>
-      </div>
+<body class="min-h-screen flex flex-col items-center justify-center p-1.5 sm:p-3 bg-[#070c12]">
 
-      <div class="hud-group" id="hud-resources">
-        <div class="res-pill precious" title="纯净淡水（倒挂硬通货·船员维生）"><img class="px-icon" id="ico-water" alt="" /><span id="res-water">8</span></div>
-        <div class="res-pill precious" title="活性种子与作物口粮（倒挂硬通货·可破环礁排斥）"><img class="px-icon" id="ico-crops" alt="" /><span id="res-crops">6</span></div>
-        <div class="res-pill precious" title="无盐黑泥土（最高价值硬通货·培育苗床/破除封锁）"><img class="px-icon" id="ico-soil" alt="" /><span id="res-soil">2</span></div>
-        <div class="res-pill" title="铆接废铁（修船与扩建基础材料）"><img class="px-icon" id="ico-scrap" alt="" /><span id="res-scrap">24</span></div>
-        <div class="res-pill" title="精炼燃油（逆流巡航、稳锚顶流与战术闪避）"><img class="px-icon" id="ico-fuel" alt="" /><span id="res-fuel">5</span></div>
-        <div class="res-pill" title="干燥旧世纸卷（研究蓝图与海图拓印）"><img class="px-icon" id="ico-paper" alt="" /><span id="res-paper">2</span></div>
-        <div class="res-pill" title="旧世知识点（解锁潜具/船体/深海改造）"><img class="px-icon" id="ico-lore" alt="" /><span id="res-lore">4</span></div>
-        <div class="res-pill" id="hud-mut-pill" title="身体改造度 / 环礁社交排斥度"><img class="px-icon" id="ico-mut" alt="" /><span id="res-mut">0%</span></div>
-      </div>
+  <div class="w-full max-w-[1060px] flex flex-col gap-2">
 
-      <div class="hud-group">
-        <button type="button" class="hud-btn" id="btn-open-chart" title="查看横截面投影海图与洋流风暴">
-          <img class="px-icon" id="ico-chart" alt="" /><span class="hide-sm">海图</span>
-        </button>
-        <button type="button" class="hud-btn" id="btn-open-ship" title="舱室建造、遗物研究与三条成长树">
-          <img class="px-icon" id="ico-ship" alt="" /><span>造船/改造</span>
-        </button>
-        <button type="button" class="hud-btn" id="btn-open-crew" title="船员双面特质、岗位排布与需求">
-          <img class="px-icon" id="ico-crew" alt="" /><span>船员</span><span id="hud-crew-count">3</span>
-        </button>
-        <button type="button" class="hud-btn" id="btn-toggle-sound" title="开关Web Audio动态水下低通滤波音效">
-          <img class="px-icon" id="ico-sound" alt="" /><span id="lbl-sound" style="font-size:11px;">音</span>
-        </button>
-        <button type="button" class="hud-btn" id="btn-open-help" title="玩法手册、v1.0优化说明与开源素材致谢">
-          <span style="font-weight:800;color:#7dd3fc;">指南</span>
-        </button>
-      </div>
-    </header>
+    <!-- ================= 16:9 MAIN GAME VIEWPORT ================= -->
+    <div id="viewportWrap" class="relative w-full rounded-md overflow-hidden shadow-2xl bg-[#0a121b]">
+      <canvas id="gameCanvas" width="960" height="540" class="pixel-canvas"></canvas>
 
-    <!-- Main Interactive Pixel Canvas Stage -->
-    <main id="canvas-wrap">
-      <canvas id="game-canvas"></canvas>
+      <!-- ================= 1. START / TITLE SCREEN (320x180 Animated Pixel Art Scene!) ================= -->
+      <div id="titleScreenOverlay" class="absolute inset-0 z-30 flex flex-col justify-between p-5 sm:p-8 pointer-events-auto">
+        <canvas id="titleBgCanvas" width="960" height="540" class="pixel-canvas absolute inset-0 w-full h-full -z-10"></canvas>
 
-      <!-- Mode Sub-HUD Pill -->
-      <div id="sub-hud-overlay"></div>
-
-      <!-- Non-blocking Toast Notifications -->
-      <div id="toast-stack"></div>
-
-      <!-- Dual-Bar Tension Fishing Overlay -->
-      <div id="fishing-overlay">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <strong id="fish-title" style="color:#fef08a;font-size:14px;">🎣 搏鱼中</strong>
-          <span id="fish-perfect-badge" class="tag-chip gold">★ 完美追踪中</span>
-        </div>
-        <div style="font-size:11px;color:#94a3b8;margin-bottom:8px;">
-          按住 <b>空格键 / 鼠标左键 / 下方收线键</b> 抬升绿框与张力；保持在 <span style="color:#fbbf24;font-weight:700;">75%-92% 暴击张力区</span> 造成 2倍 削体！
-        </div>
-        <!-- Track 1: Green Bar vs Fish Position -->
-        <div style="margin-bottom:8px;">
-          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px;">
-            <span>鱼群游动轨迹（绿条覆盖扣体力）</span>
-            <span id="fish-zone-status" style="color:#4ade80;">锁定中</span>
-          </div>
-          <div id="fish-pos-track" style="position:relative;height:22px;background:#091521;border:1px solid #334155;border-radius:6px;overflow:hidden;">
-            <div id="fish-green-bar" style="position:absolute;top:2px;bottom:2px;background:rgba(34,197,94,0.38);border:2px solid #4ade80;border-radius:4px;"></div>
-            <div id="fish-sprite-marker" style="position:absolute;top:2px;width:22px;height:18px;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;font-size:14px;">🐟</div>
+        <div class="max-w-[430px] mt-1 sm:mt-3">
+          <div class="inline-block rivet-box px-4 py-2.5 sm:px-6 sm:py-3.5 rounded">
+            <div class="text-[10px] sm:text-xs tracking-[0.26em] text-amber-300/90 font-semibold mb-0.5">SUNKEN EPOCH · 0° PIXEL SURVIVAL RPG</div>
+            <h1 class="text-2xl sm:text-4xl font-extrabold tracking-[0.18em] text-[#f7f1e3] drop-shadow-[0_3px_0_#090d12]">水 世 界</h1>
+            <div class="text-[11px] sm:text-xs text-sky-200/85 mt-1">淹没纪元 · 深潜打捞与双人移动家园</div>
           </div>
         </div>
-        <!-- Track 2: Tension Meter with Crit Window -->
-        <div style="margin-bottom:10px;">
-          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px;">
-            <span>钓线张力（金色区 2x 暴击 / 98%+ 极值伤线）</span>
-            <span id="fish-tension-pct">45%</span>
-          </div>
-          <div style="position:relative;height:12px;background:#091521;border:1px solid #334155;border-radius:6px;overflow:hidden;">
-            <div style="position:absolute;left:75%;width:17%;top:0;bottom:0;background:rgba(245,158,11,0.32);border-left:1px dashed #fbbf24;border-right:1px dashed #fbbf24;"></div>
-            <div style="position:absolute;left:95%;width:5%;top:0;bottom:0;background:rgba(239,68,68,0.4);"></div>
-            <div id="fish-tension-fill" style="height:100%;width:45%;background:#38bdf8;"></div>
-          </div>
-        </div>
-        <!-- Dual Consumption Bars: Fish Stamina vs Line Durability -->
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
-          <div>
-            <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px;">
-              <span>🐟 鱼体力</span><span id="fish-stam-text">100%</span>
-            </div>
-            <div style="height:8px;background:#0f172a;border-radius:4px;overflow:hidden;">
-              <div id="fish-stam-fill" style="height:100%;width:100%;background:#f59e0b;"></div>
-            </div>
-          </div>
-          <div>
-            <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px;">
-              <span>🧵 钓线耐久</span><span id="fish-line-text">100%</span>
-            </div>
-            <div style="height:8px;background:#0f172a;border-radius:4px;overflow:hidden;">
-              <div id="fish-line-fill" style="height:100%;width:100%;background:#22c55e;"></div>
-            </div>
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="dock-btn primary" id="btn-reel-hold" style="flex:1;background:linear-gradient(135deg,#0284c7,#0369a1);">
-            🎣 按住拉紧收线 (Space)
+
+        <div class="flex flex-col items-start gap-2 sm:gap-2.5 mb-1 sm:mb-3 max-w-[265px]">
+          <button id="btnStartNewGame" type="button" class="w-full plaque-modal px-5 py-2.5 rounded text-left text-xs sm:text-sm font-bold text-amber-200 hover:brightness-110 transition flex items-center justify-between">
+            <span>▶ 开始游戏（世界观序幕）</span>
+            <span class="text-[11px] text-amber-300/75">ENTER</span>
           </button>
-          <button type="button" class="dock-btn" id="btn-fish-cancel" title="剪线放弃">放弃</button>
+          <button id="btnTitleChapters" type="button" class="w-full pixel-pill px-5 py-2 rounded text-left text-xs sm:text-sm font-semibold flex items-center justify-between">
+            <span>⚓ 章节直达试玩</span>
+            <span class="text-[11px] text-slate-400">全关卡</span>
+          </button>
+          <button id="btnTitleAlbum" type="button" class="w-full pixel-pill px-5 py-2 rounded text-left text-xs sm:text-sm font-semibold flex items-center justify-between">
+            <span>📷 动态像素 CG 相册</span>
+            <span class="text-[11px] text-slate-400">6幕动图</span>
+          </button>
         </div>
       </div>
 
-      <!-- Virtual D-Pad (shown automatically in Dive Mode on touch/compact view or toggle) -->
-      <div id="touch-pad">
-        <div></div>
-        <button type="button" class="dpad-btn" data-dir="up">▲</button>
-        <div></div>
-        <button type="button" class="dpad-btn" data-dir="left">◀</button>
-        <button type="button" class="dpad-btn" data-dir="sprint" title="冲刺">⚡</button>
-        <button type="button" class="dpad-btn" data-dir="right">▶</button>
-        <div></div>
-        <button type="button" class="dpad-btn" data-dir="down">▼</button>
-        <div></div>
-      </div>
-    </main>
+      <!-- ================= 2. TOP-LEFT HUD + TIME/WEATHER PLAQUE + DUAL-HERO RPG SWITCHER ================= -->
+      <div id="minimalHud" class="hidden absolute top-2 left-2 pointer-events-auto flex flex-col gap-1.5 z-10">
+        <div class="flex items-start gap-1.5 sm:gap-2">
+          <canvas id="hudPlateCanvas" width="256" height="78" class="pixel-img w-[192px] sm:w-[238px] h-auto cursor-pointer drop-shadow-[0_4px_8px_rgba(0,0,0,0.7)]" title="点击查看当前操控角色档案"></canvas>
+          <canvas id="timeWeatherCanvas" width="146" height="40" class="pixel-img w-[114px] sm:w-[138px] h-auto cursor-pointer mt-0.5 drop-shadow-[0_3px_6px_rgba(0,0,0,0.7)]" title="当前时间与天气（点击切换天象测试）"></canvas>
+        </div>
 
-    <!-- Bottom Mode-Contextual Action Bar -->
-    <footer id="bottom-dock"></footer>
-  </div>
-
-  <!-- Universal Clean Modal -->
-  <div id="modal-backdrop">
-    <div id="modal-card" role="dialog" aria-modal="true">
-      <div id="modal-header">
-        <div id="modal-title">面板</div>
-        <button type="button" class="hud-btn" id="btn-modal-close">✕ 关闭</button>
+        <!-- Point 4: Left-Side Dual Character Portrait Switcher on Starter Boat RPG Mode! -->
+        <div id="dualHeroSwitcher" class="hidden flex items-center gap-1.5 pl-0.5">
+          <button id="btnSwitchXiaoxi" type="button" class="hero-switch-chip active rounded px-2 py-1 flex items-center gap-1.5 text-left" title="切换亲自操控：小汐 (快捷键 Tab)">
+            <canvas id="avaXiaoxiCv" width="32" height="32" class="pixel-img w-6 h-6 rounded-sm bg-[#0f1620]"></canvas>
+            <div class="leading-none">
+              <div class="text-[11px] font-bold text-amber-200">小汐</div>
+              <div id="lblStateXiaoxi" class="text-[9px] text-emerald-300 mt-0.5">操控中</div>
+            </div>
+          </button>
+          <button id="btnSwitchSanqi" type="button" class="hero-switch-chip rounded px-2 py-1 flex items-center gap-1.5 text-left" title="切换亲自操控：三七 (快捷键 Tab)">
+            <canvas id="avaSanqiCv" width="32" height="32" class="pixel-img w-6 h-6 rounded-sm bg-[#0f1620]"></canvas>
+            <div class="leading-none">
+              <div class="text-[11px] font-bold text-amber-200">三七</div>
+              <div id="lblStateSanqi" class="text-[9px] text-slate-400 mt-0.5">自动值班</div>
+            </div>
+          </button>
+        </div>
       </div>
-      <div id="modal-body"></div>
+
+      <!-- ================= 3. TOP-RIGHT HANDCRAFTED PIXEL ICON TOOLBAR ================= -->
+      <div id="topRightToolbar" class="hidden absolute top-2 right-2.5 flex items-center gap-1 sm:gap-1.5 pointer-events-auto z-10">
+        <button id="tbTitleBtn" type="button" class="pixel-pill px-2 py-1 rounded text-[10px] sm:text-[11px] font-semibold mr-0.5" title="返回开始界面">标题页</button>
+        <button id="tbWeatherBtn" type="button" class="toolbar-icon-btn relative" title="昼夜与天气表盘">
+          <canvas data-tb-icon="6" width="48" height="48" class="pixel-img w-full h-full"></canvas>
+        </button>
+        <button id="hudDossierBtn" type="button" class="toolbar-icon-btn relative" title="角色档案与立绘 [C]">
+          <canvas data-tb-icon="0" width="48" height="48" class="pixel-img w-full h-full"></canvas>
+        </button>
+        <button id="tbBagBtn" type="button" class="toolbar-icon-btn relative" title="三分离储物总览 [B]">
+          <canvas data-tb-icon="1" width="48" height="48" class="pixel-img w-full h-full"></canvas>
+        </button>
+        <button id="tbChartBtn" type="button" class="toolbar-icon-btn relative" title="迷雾航海图（点击任意方向航行）[M]">
+          <canvas data-tb-icon="2" width="48" height="48" class="pixel-img w-full h-full"></canvas>
+        </button>
+        <button id="tbJournalBtn" type="button" class="toolbar-icon-btn relative" title="任务手册 [J]">
+          <canvas data-tb-icon="3" width="48" height="48" class="pixel-img w-full h-full"></canvas>
+        </button>
+        <button id="tbAlbumBtn" type="button" class="toolbar-icon-btn relative" title="320x180动态像素CG相册 [G]">
+          <canvas data-tb-icon="4" width="48" height="48" class="pixel-img w-full h-full"></canvas>
+        </button>
+        <button id="tbSettingsBtn" type="button" class="toolbar-icon-btn relative" title="章节跳转与设置 [O]">
+          <canvas data-tb-icon="5" width="48" height="48" class="pixel-img w-full h-full"></canvas>
+        </button>
+      </div>
+
+      <!-- ================= 4. DON'T STARVE-STYLE SPATIAL IN-WORLD CONTAINER POPUP ================= -->
+      <div id="spatialContainerPopup" class="hidden absolute z-20 pointer-events-auto rivet-box rounded p-2 w-[186px]">
+        <div class="flex items-center justify-between text-[11px] font-bold text-amber-200 pb-1 mb-1" style="box-shadow: 0 1px 0 rgba(255,255,255,0.08);">
+          <span id="spatialTitle">小船物资箱</span>
+          <div class="flex items-center gap-1">
+            <button id="btnSpatialTakeAll" type="button" class="pixel-pill px-1.5 py-0.5 rounded text-[10px] text-emerald-300">全拿</button>
+            <button id="btnSpatialClose" type="button" class="pixel-pill px-1.5 py-0.5 rounded text-[10px]">✕</button>
+          </div>
+        </div>
+        <div id="spatialGrid" class="grid grid-cols-3 gap-1"></div>
+        <div class="text-[10px] text-slate-400 mt-1 leading-tight">点箱格拿上身 · 点下方随身栏存入箱</div>
+      </div>
+
+      <!-- ================= 5. BOTTOM PERSISTENT ON-PERSON POCKET BAR ================= -->
+      <div id="bottomPocketBar" class="hidden absolute bottom-1.5 left-1/2 -translate-x-1/2 z-10 pointer-events-auto rivet-box rounded px-2 py-1 flex items-center gap-1">
+        <span class="text-[10px] text-amber-200/85 font-semibold px-1 hidden sm:inline">随身</span>
+        <div id="pocketSlotsWrap" class="flex items-center gap-1"></div>
+      </div>
+
+      <!-- Subtle Loot Toast -->
+      <div id="lootToast" class="hidden pointer-events-none absolute top-14 right-3 rivet-box px-3 py-1.5 rounded flex items-center gap-2 z-20 transition-opacity duration-200">
+        <canvas id="lootToastIcon" width="40" height="40" class="pixel-img w-7 h-7"></canvas>
+        <span id="lootToastText" class="text-xs font-semibold text-amber-200"></span>
+      </div>
+
+      <!-- Black-Screen Narrative Curtain -->
+      <div id="fadeCurtain" class="pointer-events-none absolute inset-0 bg-[#04070b] opacity-0 transition-opacity duration-300 flex flex-col items-center justify-center p-6 z-30">
+        <p id="curtainCaption" class="text-xs sm:text-base text-amber-100/95 tracking-widest text-center leading-loose whitespace-pre-line font-medium max-w-xl"></p>
+      </div>
+
+      <!-- ================= 6. LIVE 320x180 ANIMATED PIXEL CUTSCENE & PROLOGUE OVERLAY ================= -->
+      <div id="cgOverlay" class="hidden absolute inset-0 z-30 bg-[#04070b] flex flex-col justify-between pointer-events-auto">
+        <canvas id="cgViewCanvas" width="960" height="540" class="pixel-canvas absolute inset-0 w-full h-full"></canvas>
+
+        <div id="cgBlackTextLayer" class="hidden absolute inset-0 bg-[#030508] flex flex-col items-center justify-center px-6 sm:px-16 text-center">
+          <p id="cgBlackNarration" class="text-sm sm:text-lg text-[#f2eadb] leading-loose tracking-wider font-medium max-w-2xl whitespace-pre-line"></p>
+          <span class="text-[11px] text-amber-300/75 mt-6 tracking-widest animate-pulse">点击画面或按 [E / 空格] 继续 ▾</span>
+        </div>
+
+        <div class="relative z-10 w-full flex items-center justify-between px-4 py-2.5 bg-gradient-to-b from-black/75 to-transparent text-xs text-amber-200/85">
+          <span id="cgHeaderTitle" class="font-semibold tracking-wider">《水世界》320×180 实时像素动态过场</span>
+          <button id="skipCgBtn" type="button" class="pixel-pill px-3 py-1 rounded text-xs">跳过演出 ▶</button>
+        </div>
+
+        <div id="cgCaptionBar" class="relative z-10 w-full px-4 sm:px-8 pt-6 pb-3.5 bg-gradient-to-t from-black/92 via-black/75 to-transparent flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div class="max-w-[700px]">
+            <div id="cgSlideTitle" class="text-xs sm:text-sm font-bold text-amber-300 mb-1"></div>
+            <p id="cgSlideDesc" class="text-xs sm:text-[13px] leading-relaxed text-[#f3eee4]"></p>
+          </div>
+          <button id="nextCgBtn" type="button" class="pixel-pill active shrink-0 px-4 py-2 rounded text-xs font-bold self-end">
+            继续 ▶
+          </button>
+        </div>
+      </div>
+
+      <!-- ================= 7. PIXEL PLAQUE DIALOGUE BAR ================= -->
+      <div id="dialogueLayer" class="hidden absolute inset-x-0 bottom-0 z-20 pointer-events-auto px-2 sm:px-6 pb-1.5">
+        <div id="choiceBoxWrap" class="hidden flex flex-col items-end gap-1.5 pr-3 pb-2"></div>
+        <div id="dialogueStrip" class="plaque-modal relative w-full min-h-[64px] sm:min-h-[76px] flex items-center px-4 sm:px-7 py-2.5 cursor-pointer rounded">
+          <div id="bustContainer" class="hidden relative w-[98px] sm:w-[122px] shrink-0 self-end pointer-events-none">
+            <canvas id="bustCanvas" width="160" height="160" class="smooth-img absolute bottom-[-10px] left-[-10px] w-[108px] sm:w-[134px] h-auto drop-shadow-[0_6px_12px_rgba(0,0,0,0.78)]"></canvas>
+          </div>
+          <div class="flex-1 min-w-0 flex items-center justify-between gap-3 pl-1">
+            <div class="text-xs sm:text-[14px] leading-relaxed text-[#f4efe4]">
+              <span id="dlgSpeaker" class="font-bold text-amber-300 mr-1.5"></span>
+              <span id="dlgText"></span>
+            </div>
+            <span id="dlgNextHint" class="shrink-0 text-[11px] text-amber-200/75 font-mono">[E] ▾</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= 8. UNIFIED SINGLE-SCREEN PIXEL PLAQUE POPUP MODAL ================= -->
+      <div id="dossierModal" class="hidden absolute inset-0 z-30 bg-black/78 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4">
+        <div id="modalPlaqueCard" class="plaque-modal w-full max-w-[830px] rounded-md p-3.5 sm:p-5 text-[#ede7da]">
+          <div class="flex flex-wrap items-center justify-between gap-1.5 pb-2 mb-2.5" style="box-shadow: 0 2px 0 rgba(0,0,0,0.48);">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-modal-view="character" class="modal-nav-btn pixel-pill px-2.5 py-1 rounded text-xs font-semibold">角色档案</button>
+              <button type="button" data-modal-view="bag" class="modal-nav-btn pixel-pill px-2.5 py-1 rounded text-xs font-semibold">三分离储物</button>
+              <button type="button" data-modal-view="chart" class="modal-nav-btn pixel-pill px-2.5 py-1 rounded text-xs font-semibold">迷雾海图</button>
+              <button type="button" data-modal-view="journal" class="modal-nav-btn pixel-pill px-2.5 py-1 rounded text-xs font-semibold">任务手册</button>
+              <button type="button" data-modal-view="album" class="modal-nav-btn pixel-pill px-2.5 py-1 rounded text-xs font-semibold">像素动态CG</button>
+              <button type="button" data-modal-view="settings" class="modal-nav-btn pixel-pill px-2.5 py-1 rounded text-xs font-semibold">章节与设置</button>
+            </div>
+            <button id="closeDossierBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-xs text-amber-200">
+              关闭 [Esc]
+            </button>
+          </div>
+          <div id="modalContentArea" class="min-h-[295px] sm:min-h-[340px] flex flex-col justify-between"></div>
+        </div>
+      </div>
+
     </div>
+
+    <!-- ================= EXTERNAL TOUCH & CHAPTER PLAYTEST BAR ================= -->
+    <div class="w-full rounded-md bg-[#101720] px-2.5 py-2 flex flex-wrap items-center justify-between gap-2" style="box-shadow: 0 4px 14px rgba(0,0,0,0.55);">
+      <div class="flex items-center gap-1.5">
+        <button id="btnLeft" type="button" class="dpad-pad w-9 h-8 rounded flex items-center justify-center text-sm font-bold" aria-label="左移">◀</button>
+        <div class="flex flex-col gap-1">
+          <button id="btnUp" type="button" class="dpad-pad w-9 h-6 rounded flex items-center justify-center text-[11px] font-bold" aria-label="上爬/上潜">▲</button>
+          <button id="btnDown" type="button" class="dpad-pad w-9 h-6 rounded flex items-center justify-center text-[11px] font-bold" aria-label="下爬/下潜">▼</button>
+        </div>
+        <button id="btnRight" type="button" class="dpad-pad w-9 h-8 rounded flex items-center justify-center text-sm font-bold" aria-label="右移">▶</button>
+        <button id="btnInteract" type="button" class="dpad-pad px-3 h-8 rounded text-xs font-bold text-amber-200 ml-1">
+          [E] 交互
+        </button>
+        <span id="contextStatusHint" class="hidden md:inline-block text-xs text-slate-300 ml-2 truncate max-w-[250px]"></span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1">
+        <button type="button" data-jump="title" class="jump-seg-btn active pixel-pill px-2 py-1 rounded text-[11px]">开始界面</button>
+        <button type="button" data-jump="prologue" class="jump-seg-btn pixel-pill px-2 py-1 rounded text-[11px]">序幕动图CG</button>
+        <button type="button" data-jump="seg1_lab" class="jump-seg-btn pixel-pill px-2 py-1 rounded text-[11px]">1-1A 岸上实验室</button>
+        <button type="button" data-jump="seg1_dive" class="jump-seg-btn pixel-pill px-2 py-1 rounded text-[11px]">1-1B 戴夫级深潜</button>
+        <button type="button" data-jump="seg2_skiff" class="jump-seg-btn pixel-pill px-2 py-1 rounded text-[11px]">1-2A 五层海面</button>
+        <button type="button" data-jump="seg2_atoll" class="jump-seg-btn pixel-pill px-2 py-1 rounded text-[11px]">1-2B 纯0°三层环礁</button>
+        <button type="button" data-jump="seg3_pirate" class="jump-seg-btn pixel-pill px-2 py-1 rounded text-[11px]">1-4~6 瓦片海盗船</button>
+        <button type="button" data-jump="mothership" class="jump-seg-btn pixel-pill px-2.5 py-1 rounded text-[11px] text-amber-200 font-semibold">⚓ 双人RPG起始船</button>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button id="btnAudio" type="button" class="pixel-pill w-8 h-8 rounded flex items-center justify-center text-xs" title="开关音效">🔊</button>
+      </div>
+    </div>
+
   </div>
 
-  <!-- Inlined Modules Placeholder -->
   <!-- __INJECT_SCRIPTS_HERE__ -->
 </body>
 </html>
