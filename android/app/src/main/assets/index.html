@@ -2139,22 +2139,39 @@ window.V5_RPG_ASSETS = {
                 <canvas id="modalMiniSpriteCv" width="64" height="96" class="pixel-img h-[56px] w-auto absolute bottom-0 right-2"></canvas>
               </div>
             </div>
-            <div class="sm:col-span-7 flex flex-col gap-2.5">
+            <div class="sm:col-span-7 flex flex-col gap-2 pr-1">
               <div>
-                <div class="flex items-baseline justify-between">
-                  <h3 class="text-base font-bold text-amber-200">${d.name}</h3>
-                  <span class="text-xs text-sky-300">${d.subtitle}</span>
-                </div>
+                <h3 class="text-base font-bold text-amber-200 leading-tight">${d.name}</h3>
+                <div class="text-[11px] text-sky-300 mt-0.5">${d.subtitle}</div>
                 <p class="text-xs text-slate-300 leading-relaxed mt-1">${d.bio}</p>
               </div>
-              <div class="grid grid-cols-2 gap-2 pixel-slot rounded p-2.5 text-xs">
-                <div>体魄强度：<b class="text-emerald-300">${d.stats.hp}</b></div>
-                <div>水下闭气：<b class="text-sky-300">${d.stats.lung}</b></div>
-                <div>打捞/机修：<b class="text-amber-300">${d.stats.salvage}</b></div>
-                <div>鱼鳃改造度：<b class="text-cyan-300">${d.stats.mutation}%</b></div>
+              <div class="grid grid-cols-2 gap-3 pixel-slot rounded p-2.5 text-xs" style="column-gap:16px;row-gap:8px;">
+                ${[
+                  ['体魄强度', d.stats.hp, '#34d399', ''],
+                  ['水下闭气', d.stats.lung, '#38bdf8', ''],
+                  ['打捞/机修', d.stats.salvage, '#fbbf24', ''],
+                  ['鱼鳃改造度', d.stats.mutation, '#22d3ee', '%']
+                ].map(([lbl, val, col, unit]) => `
+                  <div>
+                    <div class="flex items-center justify-between text-[11px] mb-1">
+                      <span class="text-slate-300">${lbl}</span>
+                      <b style="color:${col}">${val}${unit}</b>
+                    </div>
+                    <div class="w-full rounded overflow-hidden" style="height:5px;background:#0a111a;">
+                      <div style="width:${Math.min(100, val)}%;height:5px;background:${col};"></div>
+                    </div>
+                  </div>
+                `).join('')}
               </div>
-              <div class="flex flex-wrap gap-1.5 pt-1">
-                ${d.equips.map((eq) => `<span class="pixel-slot px-2.5 py-1 rounded text-xs text-amber-100">⚙️ ${eq}</span>`).join('')}
+              <div class="flex flex-wrap gap-1.5">
+                ${d.equips.map((eq) => `<span class="pixel-slot px-2 py-1 rounded text-[11px] text-amber-100">⚙️ ${eq}</span>`).join('')}
+              </div>
+              <div class="pixel-slot rounded px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+                <span>🪙 水币 <b class="text-amber-200">${state.credits}</b></span>
+                <span>⚓ 打捞 <b class="text-sky-300">${state.flags.seg2SalvagedCount || 0}</b></span>
+                <span>🎣 渔获 <b class="text-emerald-300">${state.flags.seg2FishedCount || 0}</b></span>
+                <span>🧭 海域 <b class="text-amber-300">${(state.starterBoat.discoveredLandmarks || []).length}/${SEA_MAP_LANDMARKS.length}</b></span>
+                <span>📷 CG <b class="text-cyan-300">${STORY_CGS.filter((c) => c.unlocked).length}/${STORY_CGS.length}</b></span>
               </div>
             </div>
           </div>
@@ -2301,24 +2318,35 @@ window.V5_RPG_ASSETS = {
               <div id="ovHold" class="grid grid-cols-4 gap-1.5"></div>
             </div>
           </div>
-          <div class="text-[11px] text-slate-300 pt-2">点击任意格子可在【随身栏】与船舱之间转移物资。</div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px]">
+            <span id="bagInspectBar" class="text-slate-300">悬停格子可查看物品说明，点击格子即可在【随身栏】与船舱之间转移物资。</span>
+            <button id="bagSkiffToHoldBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-emerald-300 shrink-0">一键归舱（小船→主船）</button>
+          </div>
         `;
+        const inspectEl = wrap.querySelector('#bagInspectBar');
         const renderMiniSlots = (containerEl, arr, targetArr, label) => {
           arr.forEach((s, idx) => {
             const b = document.createElement('button');
             b.type = 'button';
-            b.className = 'pixel-slot h-10 rounded relative flex items-center justify-center';
+            b.className = 'h-10 rounded relative flex items-center justify-center transition';
+            b.style.cssText = 'background:rgba(10,17,26,0.84);box-shadow:inset 0 1px 4px rgba(0,0,0,0.85),0 1px 0 rgba(255,255,255,0.06);';
             if (s && ITEMS_DB[s.id]) {
               const it = ITEMS_DB[s.id];
+              b.title = `${it.name}（基准价值 🪙${it.price}）：${it.desc}`;
               b.innerHTML = `<canvas width="40" height="40" class="pixel-img w-7 h-7"></canvas>
                              <span class="absolute bottom-0 right-1 text-[10px] font-bold text-amber-200">${s.qty}</span>`;
               drawItemIconToCanvas(b.querySelector('canvas'), it.icon);
+              b.addEventListener('mouseenter', () => {
+                inspectEl.innerHTML = `<b class="text-amber-200">${it.name}</b>（🪙${it.price}）：${it.desc}`;
+              });
               b.addEventListener('click', () => {
                 if (addItemToSlots(targetArr, s.id, 1)) {
                   s.qty--; if (s.qty <= 0) arr[idx] = null;
                   Sound.loot();
                   renderBottomPocketBar();
                   renderModalContent(`已将 ${it.name} 移至${label}`);
+                } else {
+                  renderModalContent(`${label}已满！`);
                 }
               });
             }
@@ -2328,8 +2356,27 @@ window.V5_RPG_ASSETS = {
         const activeOther = state.segment === 'mothership' ? state.shipHoldSlots : state.skiffCargoSlots;
         const activeOtherName = state.segment === 'mothership' ? '主船铁柜' : '小船货箱';
         renderMiniSlots(wrap.querySelector('#ovPocket'), state.pocket, activeOther, activeOtherName);
-        renderMiniSlots(wrap.querySelector('#ovSkiff'), [...state.skiffCargoSlots, ...state.skiffFishSlots], state.pocket, '随身栏');
+        renderMiniSlots(wrap.querySelector('#ovSkiff'), state.skiffCargoSlots, state.pocket, '随身栏');
+        renderMiniSlots(wrap.querySelector('#ovSkiff'), state.skiffFishSlots, state.pocket, '随身栏');
         renderMiniSlots(wrap.querySelector('#ovHold'), state.shipHoldSlots, state.pocket, '随身栏');
+        wrap.querySelector('#bagSkiffToHoldBtn').addEventListener('click', () => {
+          let moved = 0;
+          [state.skiffCargoSlots, state.skiffFishSlots].forEach((arr) => {
+            for (let i = 0; i < arr.length; i++) {
+              const s = arr[i];
+              if (s && addItemToSlots(state.shipHoldSlots, s.id, s.qty)) {
+                moved += s.qty;
+                arr[i] = null;
+              }
+            }
+          });
+          if (moved > 0) {
+            Sound.critLoot();
+            renderModalContent(`已将小船 ${moved} 件物资归入主船铁柜`);
+          } else {
+            renderModalContent('小船货箱/鱼桶内无可转移物资（或主船铁柜已满）');
+          }
+        });
         return;
       }
 
@@ -4327,6 +4374,28 @@ window.V5_RPG_ASSETS = {
       ctx.fillStyle = skyG;
       ctx.fillRect(0, 0, 960, Math.max(0, horizonY + 4));
 
+      // Twinkling pixel starfield during Night Bio-Glow or late-night hours (19:30..05:30)
+      const isNightSky = Boolean(w.bioGlow) || state.clockMinutes >= 1170 || state.clockMinutes < 330;
+      if (isNightSky && horizonY > 60 && w.rain === 0) {
+        for (let si = 0; si < 34; si++) {
+          const sx = (si * 97 + 23) % 952;
+          const sy = 14 + ((si * 43) % Math.max(40, horizonY - 58));
+          const tw = 0.25 + 0.72 * Math.abs(Math.sin(state.time * (1.2 + (si % 4) * 0.4) + si * 1.9));
+          ctx.fillStyle = si % 5 === 0
+            ? `rgba(125, 211, 252, ${tw.toFixed(2)})`
+            : `rgba(254, 249, 195, ${tw.toFixed(2)})`;
+          ctx.fillRect(sx, sy, si % 7 === 0 ? 2 : 1, si % 7 === 0 ? 2 : 1);
+        }
+      }
+      // Subtle distant storm sheet-lightning pulse
+      if (w.rain > 0) {
+        const lCycle = state.time % 6.4;
+        if (lCycle > 6.12 && lCycle < 6.26) {
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.16)';
+          ctx.fillRect(0, 0, 960, Math.max(0, horizonY + 4));
+        }
+      }
+
       if (horizonY > -30) {
         if (th.landmark === 'sunken_viaduct') {
           if (IMAGES.parallaxRuins) {
@@ -4417,6 +4486,18 @@ window.V5_RPG_ASSETS = {
         ctx.fillStyle = seaG;
         ctx.fillRect(0, y0, 960, 540 - y0);
 
+        if (w.bioGlow) {
+          // Bioluminescent cyan sea-firefly shimmer along the night water surface!
+          for (let bi = 0; bi < 22; bi++) {
+            const bx = Math.round(((bi * 73 - scrollX * 0.45 + Math.sin(state.time * 1.4 + bi) * 14) % 960 + 960) % 960);
+            const by = Math.round(horizonY + 18 + ((bi * 31) % Math.max(40, 520 - horizonY)));
+            const glow = 0.35 + 0.6 * Math.abs(Math.sin(state.time * 2.8 + bi * 1.3));
+            ctx.fillStyle = `rgba(56, 189, 248, ${glow.toFixed(2)})`;
+            ctx.fillRect(bx, by, 3, 2);
+            ctx.fillStyle = `rgba(186, 230, 253, ${(glow * 0.7).toFixed(2)})`;
+            ctx.fillRect(bx + 1, by, 1, 1);
+          }
+        }
         ctx.fillStyle = th.foam;
         for (let wx = 0; wx < 960; wx += 28) {
           const wy1 = Math.round(SEA_UPPER_Y - state.cameraY + Math.sin(state.time * 2.0 + (wx + scrollX * 0.5) * 0.05) * 1.2);
@@ -5212,6 +5293,30 @@ window.V5_RPG_ASSETS = {
 
       drawNpcWithBreath(0, 2310 - state.cameraX, ATOLL_T1_Y, state.player.x < 2310 ? -1 : 1, 1, 0.4);
       drawNpcWithBreath(4, 3085 - state.cameraX, ATOLL_T2_Y, state.player.x < 3085 ? -1 : 1, 1, 1.8);
+      if (!state.dialogue.open && !state.modalOpen && !state.sleepAnim.active) {
+        const sellIds = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'];
+        const todayHot = ITEMS_DB[sellIds[(Math.max(1, state.dayCount) - 1) % sellIds.length]];
+        const npcBubbles = [
+          { x: 2310, y: ATOLL_T1_Y - 104, text: '鲁伯：浮筒铆钉刚焊牢，出海放心！' },
+          { x: 3085, y: ATOLL_T2_Y - 104, text: `阿琳：今日高价收${todayHot.name}(+35%)！` }
+        ];
+        npcBubbles.forEach((nb) => {
+          const distP = Math.hypot(state.player.x - nb.x, state.player.y - (nb.y + 104));
+          const sx = Math.round(nb.x - state.cameraX);
+          if (distP > 72 && distP < 280 && sx > 90 && sx < 870) {
+            ctx.font = '10px "Inter", "Noto Sans SC", sans-serif';
+            const bw = Math.ceil(ctx.measureText(nb.text).width) + 14;
+            const bx = Math.round(sx - bw / 2);
+            ctx.fillStyle = 'rgba(13, 19, 28, 0.84)';
+            ctx.fillRect(bx, nb.y, bw, 18);
+            ctx.fillStyle = '#d9a441';
+            ctx.fillRect(bx, nb.y, 2, 2); ctx.fillRect(bx + bw - 2, nb.y, 2, 2);
+            ctx.fillStyle = '#fde68a';
+            ctx.textAlign = 'center';
+            ctx.fillText(nb.text, sx, nb.y + 12);
+          }
+        });
+      }
       if (state.flags.drifterSpawned) {
         drawNpcWithBreath(5, 3675 - state.cameraX, ATOLL_T2_Y, -1, 1, 2.9);
       }
