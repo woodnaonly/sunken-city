@@ -1721,7 +1721,7 @@ window.V5_RPG_ASSETS = {
         hudCtx.fillText(`37号(潜游)  HP ${state.hp}`, 84, 21);
         hudCtx.fillStyle = '#7dd3fc';
         hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
-        hudCtx.fillText(`O₂ ${Math.round(state.oxygen)}% · 水深 ${depthM}m`, 84, 71);
+        hudCtx.fillText(`O₂ ${Math.round(state.oxygen)}% · 水深 ${depthM}m`, 84, 68);
       } else {
         hudCtx.fillStyle = stRatio < 0.25 ? '#f97316' : '#eab308';
         hudCtx.fillRect(82, 49, Math.round(117 * stRatio), 6);
@@ -1740,7 +1740,7 @@ window.V5_RPG_ASSETS = {
           hudCtx.fillText(`${heroLabel}  HP ${state.hp}`, 84, 21);
           hudCtx.fillStyle = '#fde68a';
           hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
-          hudCtx.fillText(`体力 ${Math.round(state.stamina)}/${state.maxStamina}  💧${waterCnt} 🪙${state.credits}`, 84, 71);
+          hudCtx.fillText(`体力 ${Math.round(state.stamina)}/${state.maxStamina}  💧${waterCnt} 🪙${state.credits}`, 84, 68);
         }
       }
 
@@ -1789,7 +1789,7 @@ window.V5_RPG_ASSETS = {
           hp: state.hp,
           stamina: state.stamina,
           oxygen: state.oxygen,
-          coins: state.coins,
+          credits: state.credits,
           dayCount: state.dayCount,
           clockMinutes: Math.round(state.clockMinutes),
           weatherIdx: state.weatherIdx,
@@ -1839,7 +1839,8 @@ window.V5_RPG_ASSETS = {
         return;
       }
       const segName = SEGMENT_LABELS[data.segment] || '海上航程';
-      lbl.textContent = `▶ 继续航程 · 第${data.dayCount || 1}天 (${segName})`;
+      lbl.textContent = `▶ 继续航程 · 第${data.dayCount || 1}天`;
+      btn.title = `上次停靠：${segName}`;
       btn.classList.remove('hidden');
     }
 
@@ -1857,7 +1858,8 @@ window.V5_RPG_ASSETS = {
       state.hp = Math.max(20, Math.min(state.maxHp, data.hp || 100));
       state.stamina = Math.max(10, Math.min(state.maxStamina, data.stamina || 80));
       state.oxygen = Math.max(25, Math.min(100, data.oxygen || 95));
-      if (typeof data.coins === 'number') state.coins = data.coins;
+      if (typeof data.credits === 'number') state.credits = data.credits;
+      else if (typeof data.coins === 'number') state.credits = data.coins;
       state.dayCount = data.dayCount || 1;
       state.clockMinutes = typeof data.clockMinutes === 'number' ? data.clockMinutes : state.clockMinutes;
       state.weatherIdx = typeof data.weatherIdx === 'number' ? data.weatherIdx % WEATHERS.length : 0;
@@ -2514,7 +2516,34 @@ window.V5_RPG_ASSETS = {
     // ============================================================================
     // 10. CHAPTER INITIALIZATION & TRANSITIONS
     // ============================================================================
-    function populateSeaLootAndFish() {
+    function populateSeaLootAndFish(regionTheme = null) {
+      if (regionTheme === 'battle_oil') {
+        state.floatingLoots = [
+          { id: 'fl1', spriteCol: 1, itemId: 'scrap',   x: 690,  used: false, name: '战舰装甲废钢板' },
+          { id: 'fl2', spriteCol: 3, itemId: 'circuit', x: 980,  used: false, name: '火控雷达电路箱' },
+          { id: 'fl3', spriteCol: 4, itemId: 'shell',   x: 1260, used: false, name: '防水黄铜弹药浮箱' },
+          { id: 'fl4', spriteCol: 1, itemId: 'scrap',   x: 1520, used: false, name: '铆接轮机残件' },
+          { id: 'fl5', spriteCol: 4, itemId: 'filter',  x: 1760, used: false, name: '舰用铜网滤芯箱' }
+        ];
+        state.fishSchools = [
+          { id: 'fs1', x: 840,  itemId: 'snapper', used: false },
+          { id: 'fs2', x: 1410, itemId: 'snapper', used: false }
+        ];
+        return;
+      }
+      if (regionTheme === 'sunken_abyss') {
+        state.floatingLoots = [
+          { id: 'fl1', spriteCol: 2, itemId: 'chart',   x: 680,  used: false, name: '深渊古航道密封筒' },
+          { id: 'fl2', spriteCol: 3, itemId: 'circuit', x: 990,  used: false, name: '旧世服务器防水匣' },
+          { id: 'fl3', spriteCol: 4, itemId: 'filter',  x: 1310, used: false, name: '高纯度反渗透滤芯' },
+          { id: 'fl4', spriteCol: 0, itemId: 'soil',    x: 1620, used: false, name: '密封生态园黑泥土桶' }
+        ];
+        state.fishSchools = [
+          { id: 'fs1', x: 830,  itemId: 'snapper', used: false },
+          { id: 'fs2', x: 1470, itemId: 'snapper', used: false }
+        ];
+        return;
+      }
       state.floatingLoots = [
         { id: 'fl1', spriteCol: 0, itemId: 'water',   x: 520,  used: false, name: '蓝色塑料淡水桶' },
         { id: 'fl2', spriteCol: 1, itemId: 'scrap',   x: 890,  used: false, name: '缠网废钢齿轮' },
@@ -2687,6 +2716,7 @@ window.V5_RPG_ASSETS = {
 
       if (key === 'mothership') {
         state.segment = 'mothership';
+        state.flags.mothershipUnlocked = true;
         state.sanqiWearingJacket = true;
         state.weatherIdx = 0;
         state.clockMinutes = 9 * 60 + 30;
@@ -3171,10 +3201,22 @@ window.V5_RPG_ASSETS = {
             triggerPirateApproach();
           }
 
+          const canDockBackToMother = sk.fromMothership && sk.x <= 560;
           state.nearPrompt = {
             worldX: p.x, worldY: p.y - 88,
-            label: sk.x >= 1862 ? '[E] 松舵登岸' : '[E] 松开船舵（回甲板走动）',
-            onTrigger: () => { sk.steering = false; Sound.talk(); }
+            label: canDockBackToMother
+              ? '[E] 挂回尾吊架登回双人主船'
+              : (!sk.fromMothership && sk.x >= 1862 ? '[E] 松舵准备登岸' : '[E] 松开船舵（回甲板走动）'),
+            onTrigger: () => {
+              if (canDockBackToMother) {
+                Sound.loot();
+                jumpToChapter('mothership');
+                saveGameProgress();
+              } else {
+                sk.steering = false;
+                Sound.talk();
+              }
+            }
           };
         } else {
           p.moving = dx !== 0;
@@ -3264,10 +3306,10 @@ window.V5_RPG_ASSETS = {
                 state.activeSpatialContainer === 'skiff_bucket' ? closeSpatialContainer() : openSpatialContainer('skiff_bucket');
               }
             };
-          } else if (sk.fromMothership && sk.x >= 1800) {
+          } else if (sk.fromMothership && (sk.x <= 580 || sk.x >= 1780)) {
             state.nearPrompt = {
               worldX: p.x, worldY: p.y - 88, label: '[E] 收艇返回双人起始船',
-              onTrigger: () => jumpToChapter('mothership')
+              onTrigger: () => { Sound.loot(); jumpToChapter('mothership'); saveGameProgress(); }
             };
           } else if (!sk.fromMothership && sk.x >= 1860 && sk.localX >= 115 && !state.flags.pirateWarningActive) {
             state.nearPrompt = {
@@ -3360,12 +3402,23 @@ window.V5_RPG_ASSETS = {
       const isT2 = Math.abs(p.y - ATOLL_T2_Y) < 12;
       const isT3 = Math.abs(p.y - ATOLL_T3_Y) < 12;
 
-      if (isT1 && p.x <= 2155) {
+      if (isT1 && p.x <= 2165) {
         state.nearPrompt = {
-          worldX: 2050, worldY: ATOLL_T1_Y - 82, label: '[E] 登工位小船出海',
+          worldX: 2065, worldY: ATOLL_T1_Y - 82,
+          label: state.flags.mothershipUnlocked ? '[E] 西浮筒码头（回双人主船 / 驾小船）' : '[E] 登工位小船出海',
           onTrigger: () => {
-            sk.aboard = true; sk.x = 1868; sk.localX = 120; sk.steering = false;
-            p.x = sk.x + sk.localX; Sound.step();
+            if (state.flags.mothershipUnlocked) {
+              startDialogue(
+                [{ speaker: '小汐', bust: 0, text: '咱们的双人移动家园就锚泊在环礁港外，现在要回主船还是开工位小船在近海捞浮物？' }],
+                [
+                  { label: '返回【双人移动家园主船】', onPick: () => { Sound.loot(); jumpToChapter('mothership'); saveGameProgress(); } },
+                  { label: '驾驶【工位小船】近海打捞钓鱼', onPick: () => { sk.aboard = true; sk.fromMothership = false; sk.x = 1868; sk.localX = 120; sk.steering = false; p.x = sk.x + sk.localX; Sound.step(); } }
+                ]
+              );
+            } else {
+              sk.aboard = true; sk.x = 1868; sk.localX = 120; sk.steering = false;
+              p.x = sk.x + sk.localX; Sound.step();
+            }
           }
         };
       } else if (isT1 && Math.abs(p.x - 2310) < 50) {
@@ -3434,11 +3487,18 @@ window.V5_RPG_ASSETS = {
           ])
         };
       } else if (isT3 && Math.abs(p.x - 3720) < 58) {
+        const claimedToday = state.flags.lastAtollWaterDay === state.dayCount;
         state.nearPrompt = {
-          worldX: 3720, worldY: ATOLL_T3_Y - 78, label: '[E] 三层太阳能蒸馏器（领淡水）',
+          worldX: 3720, worldY: ATOLL_T3_Y - 78,
+          label: claimedToday ? '太阳能蒸馏器（今日份额已领，明日重置）' : '[E] 三层太阳能蒸馏器（领今日冷凝淡水）',
           onTrigger: () => {
+            if (claimedToday) {
+              startDialogue([{ speaker: '小汐', bust: 0, text: '今天的公共冷凝淡水已经领过啦，睡一觉到明天或者回主船炉灶蒸馏吧。' }]);
+              return;
+            }
             if (addItemToSlots(state.pocket, 'water', 1)) {
-              Sound.loot(); renderBottomPocketBar(); showLootToast('water', '+1 (装入随身栏)');
+              state.flags.lastAtollWaterDay = state.dayCount;
+              Sound.loot(); renderBottomPocketBar(); saveGameProgress(); showLootToast('water', '+1 (今日配额装入随身栏)');
             }
           }
         };
@@ -3752,12 +3812,13 @@ window.V5_RPG_ASSETS = {
       const helmX = cabinX0 + cols * 128 - 54;
       const planterX = cabinX0 + 188;
       const bunkX = cabinX0 + 16;
-      const distX = cabinX0 + 152;
-      const lockerX = cabinX0 + cols * 128 - 72;
+      const distX = cabinX0 + 148;
+      const benchX = cabinX0 + 276;
+      const lockerX = cabinX0 + cols * 128 - 70;
       return {
         cols, sternW, bowW, totalW, x0, cabinX0,
         upperDeckY, lowerFloorY, ladderX,
-        helmX, planterX, bunkX, distX, lockerX,
+        helmX, planterX, bunkX, distX, benchX, lockerX,
         lockerCenterX: lockerX + 26
       };
     }
@@ -3853,6 +3914,7 @@ window.V5_RPG_ASSETS = {
         { deck: 1, x: geo.bunkX + 42, task: '🛏 整理铺位' },
         { deck: 1, x: geo.distX + 38, task: '💧 照看蒸馏炉' }
       ];
+      if (sb.hullCols >= 4) aiStations.push({ deck: 1, x: geo.benchX + 34, task: '🔧 检修合成台' });
       if (pt.wait > 0) {
         pt.moving = false;
         pt.wait -= dt;
@@ -3911,12 +3973,13 @@ window.V5_RPG_ASSETS = {
               else {
                 state.segment = 'seg2_homeland';
                 state.heroId = 'xiaoxi';
-                populateSeaLootAndFish();
+                populateSeaLootAndFish(sb.regionThemeKey);
                 state.skiff.aboard = true;
                 state.skiff.fromMothership = true;
-                state.skiff.x = 760;
+                state.skiff.x = 610;
                 state.skiff.localX = -132;
                 state.skiff.steering = true;
+                state.cameraX = 0;
                 renderBottomPocketBar();
               }
             }
@@ -3985,19 +4048,74 @@ window.V5_RPG_ASSETS = {
               });
             }
           };
-        } else if (!onUpper && Math.abs(p.x - (geo.distX + 42)) <= 42) {
+        } else if (!onUpper && Math.abs(p.x - (geo.distX + 42)) <= 40) {
+          const totalNowMin = state.dayCount * 1440 + state.clockMinutes;
+          const distillReady = typeof sb._nextWaterMin !== 'number' || totalNowMin >= sb._nextWaterMin;
           state.nearPrompt = {
-            worldX: geo.distX + 42, worldY: geo.lowerFloorY - 78, label: '[E] 蒸馏炉灶（取淡水 / 鲜鱼熬热汤）',
+            worldX: geo.distX + 42, worldY: geo.lowerFloorY - 78,
+            label: distillReady ? '[E] 蒸馏炉灶（取冷凝淡水 / 鲜鱼熬热汤）' : '[E] 蒸馏炉灶（鲜鱼熬热汤 · 冷凝水蓄积中）',
             onTrigger: () => {
               if (consumeFromPocketOrHold('bass', 1) || consumeFromPocketOrHold('snapper', 1)) {
                 addItemToSlots(state.pocket, 'soup', 1);
-                Sound.loot(); renderBottomPocketBar();
+                Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
                 showLootToast('soup', '+1 (鲜鱼热汤装入随身栏)');
+              } else if (distillReady) {
+                if (addItemToSlots(state.pocket, 'water', 1)) {
+                  sb._nextWaterMin = totalNowMin + 150;
+                  Sound.loot(); renderBottomPocketBar(); saveGameProgress();
+                  showLootToast('water', '+1 (蒸馏淡水装入随身栏)');
+                }
               } else {
-                addItemToSlots(state.pocket, 'water', 1);
-                Sound.loot(); renderBottomPocketBar();
-                showLootToast('water', '+1 (蒸馏淡水装入随身栏)');
+                const leftM = Math.max(1, Math.ceil(sb._nextWaterMin - totalNowMin));
+                startDialogue([{ speaker: '三七', bust: 2, text: `冷凝管还在蓄水（约需游戏时间 ${leftM} 分钟，小憩或航行即满）；如果有鲜鱼可以直接熬热汤！` }]);
               }
+            }
+          };
+        } else if (!onUpper && sb.hullCols >= 4 && Math.abs(p.x - (geo.benchX + 36)) <= 40) {
+          state.nearPrompt = {
+            worldX: geo.benchX + 36, worldY: geo.lowerFloorY - 78, label: '[E] 废钢精密合成台（扩建舱专属工位）',
+            onTrigger: () => {
+              const nScrap = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap');
+              const nCirc = countItemInSlots(state.pocket, 'circuit') + countItemInSlots(state.shipHoldSlots, 'circuit');
+              const nBass = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass');
+              startDialogue(
+                [{ speaker: '三七', bust: 2, text: `第4舱段的【废钢精密合成台】就绪（当前废钢:${nScrap} 电路:${nCirc} 海鲈鱼:${nBass}），要加工哪件物资？` }],
+                [
+                  {
+                    label: '合成【铜网净水滤芯】(耗 2废钢 + 1旧电路，售价24水币)',
+                    onPick: () => {
+                      if (nScrap >= 2 && nCirc >= 1) {
+                        consumeFromPocketOrHold('scrap', 2); consumeFromPocketOrHold('circuit', 1);
+                        addItemToSlots(state.pocket, 'filter', 1);
+                        Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
+                        showLootToast('filter', '+1 (合成净水滤芯)');
+                      } else showLootToast('craft_lack', '材料不足：需 2废钢 + 1旧世电路');
+                    }
+                  },
+                  {
+                    label: '快烘【晒制咸鱼干×2】(耗 1银鳞海鲈鱼)',
+                    onPick: () => {
+                      if (nBass >= 1) {
+                        consumeFromPocketOrHold('bass', 1);
+                        addItemToSlots(state.pocket, 'jerky', 2);
+                        Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
+                        showLootToast('jerky', '+2 (引擎余热烘制咸鱼干)');
+                      } else showLootToast('craft_lack', '材料不足：需 1条银鳞海鲈鱼');
+                    }
+                  },
+                  {
+                    label: '锻造【防水海图密封筒】(耗 3废钢板，售价30水币)',
+                    onPick: () => {
+                      if (nScrap >= 3) {
+                        consumeFromPocketOrHold('scrap', 3);
+                        addItemToSlots(state.pocket, 'chart', 1);
+                        Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
+                        showLootToast('chart', '+1 (锻造防水海图筒)');
+                      } else showLootToast('craft_lack', '材料不足：需 3块铆接废钢板');
+                    }
+                  }
+                ]
+              );
             }
           };
         } else if (!onUpper && Math.abs(p.x - geo.lockerCenterX) <= 38) {
@@ -4509,8 +4627,10 @@ window.V5_RPG_ASSETS = {
 
     // --- RENDER ACT 2: 5-LAYER OCEAN + PURE 0° 3-TIER ATOLL ---
     function renderSeg2() {
-      const inAtoll = state.cameraX > 1520;
-      const themeKey = state.flags.pirateWarningActive ? 'battle_oil' : (inAtoll ? 'atoll_bay' : 'shallows');
+      const inAtoll = !state.skiff.fromMothership && state.cameraX > 1520;
+      const themeKey = state.flags.pirateWarningActive
+        ? 'battle_oil'
+        : (state.skiff.fromMothership ? (state.starterBoat.regionThemeKey || 'shallows') : (inAtoll ? 'atoll_bay' : 'shallows'));
 
       drawRegionalBackdropAndSea(state.cameraX, themeKey);
 
@@ -4530,7 +4650,26 @@ window.V5_RPG_ASSETS = {
         ctx.restore();
       });
 
-      renderThreeTierAtoll();
+      if (!state.skiff.fromMothership) {
+        renderThreeTierAtoll();
+      } else if (IMAGES.shipTileStern && IMAGES.shipTileBow) {
+        // Render our anchored 2-Person Starter Boat on the left of the excursion sea (worldX = 80..450) with Sanqi on watch!
+        const mbX = Math.round(70 - state.cameraX);
+        const mbBob = Math.round(Math.sin(state.time * 1.8) * 2);
+        const mbDeckY = SEA_MAIN_Y - 98 + mbBob;
+        if (mbX > -460 && mbX < 960) {
+          ctx.drawImage(IMAGES.shipTileStern, mbX, mbDeckY - 62, 124, 174);
+          for (let c = 0; c < 2; c++) {
+            const cx0 = mbX + 124 + c * 96;
+            if (IMAGES.shipTileRail) ctx.drawImage(IMAGES.shipTileRail, cx0, mbDeckY - 19, 96, 19);
+            const wt = c === 1 ? IMAGES.shipTilePorthole : IMAGES.shipTileSteel;
+            if (wt) ctx.drawImage(wt, cx0, mbDeckY, 96, 102);
+          }
+          ctx.drawImage(IMAGES.shipTileBow, mbX + 316, mbDeckY - 24, 118, 126);
+          if (IMAGES.propOpenHelm) ctx.drawImage(IMAGES.propOpenHelm, mbX + 278, mbDeckY - 38, 27, 38);
+          drawHeroSprite(IMAGES.sanqi, 8, mbX + 260, mbDeckY, 1, 0.76, false, 1.1, true);
+        }
+      }
 
       // Mid-Center Player Skiff
       const sk = state.skiff;
@@ -4852,13 +4991,13 @@ window.V5_RPG_ASSETS = {
 
       // Moored 2-Person Escape Workboat floating at the stern of the Pirate Ship (worldX = 1030)
       if (IMAGES.shipTileStern && IMAGES.shipTileBow) {
-        const escX = Math.round(1018 - state.cameraX);
-        const escDeckY = 392 + Math.round(Math.sin(state.time * 2.7 + 1) * 2.5);
+        const escX = Math.round(1058 - state.cameraX);
+        const escDeckY = 408 + Math.round(Math.sin(state.time * 2.7 + 1) * 2.5);
         ctx.strokeStyle = '#d6b370';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(Math.round(970 - state.cameraX), deckY - 22);
-        ctx.lineTo(escX + 20, escDeckY);
+        ctx.moveTo(Math.round(1038 - state.cameraX), deckY - 18);
+        ctx.lineTo(escX + 14, escDeckY - 6);
         ctx.stroke();
         ctx.drawImage(IMAGES.shipTileStern, escX, escDeckY - 48, 96, 135);
         ctx.drawImage(IMAGES.shipTileBow, escX + 94, escDeckY - 19, 92, 98);
@@ -5073,6 +5212,38 @@ window.V5_RPG_ASSETS = {
       }
       if (IMAGES.propBunk2) ctx.drawImage(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height);
       if (IMAGES.propDistStove) ctx.drawImage(IMAGES.propDistStove, geo.distX, floorY - IMAGES.propDistStove.height);
+      if (geo.cols >= 4) {
+        // Pixel-crisp 0° Riveted Steel Salvage Workbench + Anvil Vice + Amber Work Lamp in the expanded 3rd bay!
+        const wx = geo.benchX, wy = floorY;
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(wx + 4, wy - 40, 6, 40);
+        ctx.fillRect(wx + 62, wy - 40, 6, 40);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(wx + 4, wy - 20, 64, 5);
+        // Heavy steel tabletop slab with brass rivets
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(wx, wy - 46, 72, 7);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(wx, wy - 39, 72, 2);
+        ctx.fillStyle = '#d97706';
+        for (let rx = wx + 6; rx < wx + 68; rx += 14) ctx.fillRect(rx, wy - 44, 2, 2);
+        // Mounted steel jaw vice & tool pegboard
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(wx + 10, wy - 56, 14, 10);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(wx + 8, wy - 58, 18, 3);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(wx + 32, wy - 74, 34, 24);
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(wx + 32.5, wy - 73.5, 33, 23);
+        // Hanging wrench & gear silhouettes + warm work lamp
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(wx + 39, wy - 69, 3, 14);
+        ctx.fillRect(wx + 49, wy - 67, 10, 3);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(wx + 56, wy - 80, 6, 5);
+      }
       if (IMAGES.propSteelLocker) ctx.drawImage(IMAGES.propSteelLocker, geo.lockerX, floorY - IMAGES.propSteelLocker.height);
 
       // 7) Draw Non-Controlled Partner AI First (0.92x Full RPG Scale!)
@@ -5242,7 +5413,7 @@ window.V5_RPG_ASSETS = {
 
       ctx.restore();
 
-      if (state.nearPrompt && !state.dialogue.open && !state.modalOpen && !state.cgPlayer.open && !state.cannonAim.active && !state.sleepAnim.active) {
+      if (state.nearPrompt && !state.activeSpatialContainer && !state.fishingGame.active && !state.dialogue.open && !state.modalOpen && !state.cgPlayer.open && !state.cannonAim.active && !state.sleepAnim.active) {
         drawPromptTag(state.nearPrompt.worldX, state.nearPrompt.worldY, state.nearPrompt.label);
       }
     }
