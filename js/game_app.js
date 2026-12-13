@@ -852,16 +852,22 @@
                 Sound.loot();
                 renderSpatialContainerDom();
                 renderBottomPocketBar();
+                saveGameProgress();
               } else {
                 showLootToast(slot.id, '该储物箱已满！');
               }
             } else if (item.stamina > 0) {
+              if (state.stamina >= state.maxStamina) {
+                showLootToast(item.id, '体力已满，无需消耗补给');
+                return;
+              }
               slot.qty--;
               if (slot.qty <= 0) state.pocket[idx] = null;
               state.stamina = Math.min(state.maxStamina, state.stamina + item.stamina);
               Sound.loot();
               showLootToast(item.id, `${(item.id === 'water' || item.id === 'soup') ? '已饮用' : '已食用'} +${item.stamina}体力`);
               renderBottomPocketBar();
+              saveGameProgress();
             } else {
               showLootToast(item.id, `随身携带 x${slot.qty}`);
             }
@@ -1970,14 +1976,37 @@
         c.beginPath(); c.arc(sb.targetMapX, sb.targetMapY, 8, 0, Math.PI * 2); c.stroke();
       }
 
-      c.fillStyle = '#10b981';
+      // High-contrast golden radar halo + heading-aligned Starter Boat marker + "我船" tag
+      c.strokeStyle = 'rgba(251, 191, 36, 0.80)';
+      c.lineWidth = 1.5;
       c.beginPath();
-      c.moveTo(sb.mapX + 9, sb.mapY);
-      c.lineTo(sb.mapX - 7, sb.mapY - 6);
-      c.lineTo(sb.mapX - 4, sb.mapY);
-      c.lineTo(sb.mapX - 7, sb.mapY + 6);
+      c.arc(sb.mapX, sb.mapY, 12, 0, Math.PI * 2);
+      c.stroke();
+      const headAng = (sb.targetMapX !== null && sb.targetMapY !== null)
+        ? Math.atan2(sb.targetMapY - sb.mapY, sb.targetMapX - sb.mapX)
+        : 0;
+      c.save();
+      c.translate(sb.mapX, sb.mapY);
+      c.rotate(headAng);
+      c.fillStyle = '#10b981';
+      c.strokeStyle = '#f8fafc';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(10, 0);
+      c.lineTo(-7, -6);
+      c.lineTo(-4, 0);
+      c.lineTo(-7, 6);
       c.closePath();
       c.fill();
+      c.stroke();
+      c.restore();
+      const tagY = Math.max(14, sb.mapY - 16);
+      c.fillStyle = 'rgba(13, 19, 27, 0.90)';
+      c.fillRect(sb.mapX - 18, tagY - 11, 36, 14);
+      c.fillStyle = '#34d399';
+      c.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+      c.textAlign = 'center';
+      c.fillText('我船', sb.mapX, tagY);
     }
 
     function getActiveObjectiveText() {
@@ -4562,6 +4591,22 @@
         ctx.textAlign = 'center';
         ctx.fillText('⚠ 低氧！贴近巨蚌或上浮', wx + 70, wy + 12);
       }
+      // Compact riveted 1-1B Dive Objective Plaque (top-center, y=54..80)
+      const openedPods = DIVE_CACHES.filter((dc) => dc.used).length;
+      const dpx = 290, dpy = 54, dpw = 380, dph = 26;
+      ctx.fillStyle = 'rgba(9, 18, 29, 0.86)';
+      ctx.fillRect(dpx, dpy, dpw, dph);
+      ctx.fillStyle = oxLow ? '#ef4444' : '#38bdf8';
+      ctx.fillRect(dpx, dpy, 3, 3); ctx.fillRect(dpx + dpw - 3, dpy, 3, 3);
+      ctx.fillRect(dpx, dpy + dph - 3, 3, 3); ctx.fillRect(dpx + dpw - 3, dpy + dph - 3, 3, 3);
+      ctx.fillStyle = oxLow ? '#fecaca' : '#bae6fd';
+      ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        `🤿 躲避探照灯向右潜逃 · 补给舱 ${openedPods}/${DIVE_CACHES.length} · 巨蚌可回氧`,
+        dpx + dpw / 2,
+        dpy + 17
+      );
     }
 
     // --- RENDER ACT 2: 5-LAYER OCEAN + PURE 0° 3-TIER ATOLL ---
@@ -4591,6 +4636,19 @@
 
       if (!state.skiff.fromMothership) {
         renderThreeTierAtoll();
+        if (state.flags.pirateWarningActive) {
+          const chPulse = Math.sin(state.time * 7.5) > 0;
+          const cx0 = 280, cy0 = 54, cw0 = 400, ch0 = 26;
+          ctx.fillStyle = 'rgba(42, 12, 16, 0.92)';
+          ctx.fillRect(cx0, cy0, cw0, ch0);
+          ctx.fillStyle = chPulse ? '#ef4444' : '#f59e0b';
+          ctx.fillRect(cx0, cy0, 3, 3); ctx.fillRect(cx0 + cw0 - 3, cy0, 3, 3);
+          ctx.fillRect(cx0, cy0 + ch0 - 3, 3, 3); ctx.fillRect(cx0 + cw0 - 3, cy0 + ch0 - 3, 3, 3);
+          ctx.fillStyle = chPulse ? '#fecaca' : '#fde68a';
+          ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('🚨 黑烟海盗舰高速逼近！紧握船舵向右侧全速突围 →', cx0 + cw0 / 2, cy0 + 17);
+        }
       } else if (IMAGES.shipTileStern && IMAGES.shipTileBow) {
         // Render our anchored 2-Person Starter Boat on the left of the excursion sea (worldX = 80..450) with Sanqi on watch!
         const mbX = Math.round(70 - state.cameraX);
