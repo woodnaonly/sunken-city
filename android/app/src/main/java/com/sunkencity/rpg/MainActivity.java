@@ -227,7 +227,7 @@ public class MainActivity extends AppCompatActivity {
             finish();
         } else {
             lastBackPressMs = now;
-            Toast.makeText(this, "再按一次返回退出《沉城》 / Press Back again to exit", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "再按一次返回退出《水世界》 / Press Back again to exit", Toast.LENGTH_SHORT).show();
         }
     }
 

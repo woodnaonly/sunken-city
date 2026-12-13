@@ -1437,6 +1437,12 @@ window.V5_RPG_ASSETS = {
       return true;
     }
 
+    function addItemToPocketOrHold(itemId, qty = 1) {
+      if (addItemToSlots(state.pocket, itemId, qty)) return 'pocket';
+      if (addItemToSlots(state.shipHoldSlots, itemId, qty)) return 'hold';
+      return null;
+    }
+
     function getContainerSlotsByKey(key) {
       if (key === 'skiff_box') return { title: '📦 小船铝货箱', slots: state.skiffCargoSlots, cols: 3 };
       if (key === 'skiff_bucket') return { title: '🪣 小船活鱼铁桶', slots: state.skiffFishSlots, cols: 2 };
@@ -4370,19 +4376,24 @@ window.V5_RPG_ASSETS = {
                   consumeFromPocketOrHold('soil', 1);
                   sb.hasPlanterBuilt = true;
                   Sound.loot();
+                  saveGameProgress();
                   showLootToast('soil', '已在甲板搭好育苗铁盆！');
                 } else {
                   startDialogue([{ speaker: '三七', bust: 2, text: `搭甲板育苗铁盆需要 2块废钢板 + 1罐黑泥土（当前钢:${scrapTotal} 土:${soilTotal}）。` }]);
                 }
               } else if (sb.potPlanted && sb.potGrowth >= 100) {
-                sb.potPlanted = false; sb.potGrowth = 0;
-                addItemToSlots(state.pocket, 'soup', 1);
-                Sound.loot(); renderBottomPocketBar();
-                showLootToast('soup', '+1 (收获鲜菜熬成热汤)');
+                const dest = addItemToPocketOrHold('soup', 1);
+                if (dest) {
+                  sb.potPlanted = false; sb.potGrowth = 0;
+                  Sound.loot(); renderBottomPocketBar(); saveGameProgress();
+                  showLootToast('soup', dest === 'pocket' ? '+1 (收获鲜菜熬成热汤)' : '+1 (随身已满，热汤已存入主船铁柜)');
+                } else {
+                  showLootToast('soup', '随身栏与主船铁柜均已满，请先腾出空位！');
+                }
               } else if (!sb.potPlanted) {
                 if (consumeFromPocketOrHold('seeds', 1)) {
                   sb.potPlanted = true; sb.potGrowth = 18;
-                  Sound.loot(); showLootToast('seeds', '已播撒菜种');
+                  Sound.loot(); saveGameProgress(); showLootToast('seeds', '已播撒菜种');
                 } else {
                   startDialogue([{ speaker: '小汐', bust: 0, text: '需要1包【活性菜种】才能播种。' }]);
                 }
@@ -4391,15 +4402,16 @@ window.V5_RPG_ASSETS = {
           };
         } else if (onUpper && sb.hullCols < 4 && p.x >= geo.cabinX0 + geo.cols * 128 - 16) {
           state.nearPrompt = {
-            worldX: geo.cabinX0 + geo.cols * 128 + 10, worldY: geo.upperDeckY - 78, label: `[E] 消耗6废钢扩建1节瓦片船舱`,
+            worldX: geo.cabinX0 + geo.cols * 128 + 10, worldY: geo.upperDeckY - 78, label: `[E] 消耗6废钢扩建第4节钢板船舱`,
             onTrigger: () => {
               if (scrapTotal >= 6) {
                 consumeFromPocketOrHold('scrap', 6);
                 sb.hullCols = 4;
-                Sound.loot();
-                showLootToast('scrap', '已用0°钢瓦扩建第4节船舱！');
+                Sound.critLoot();
+                saveGameProgress();
+                showLootToast('scrap', '已扩建第4节钢板船舱，解锁合成台！');
               } else {
-                startDialogue([{ speaker: '三七', bust: 2, text: `扩建1节128px钢瓦船舱需 6块废钢板（当前持有 ${scrapTotal} 块）。` }]);
+                startDialogue([{ speaker: '三七', bust: 2, text: `扩建第4节钢板船舱需 6块废钢板（当前持有 ${scrapTotal} 块）。` }]);
               }
             }
           };
@@ -4412,6 +4424,7 @@ window.V5_RPG_ASSETS = {
                 state.hp = state.maxHp;
                 state.clockMinutes += 360;
                 Sound.loot();
+                saveGameProgress();
                 showLootToast('water', '体力已完全恢复！');
               });
             }
@@ -4423,15 +4436,25 @@ window.V5_RPG_ASSETS = {
             worldX: geo.distX + 42, worldY: geo.lowerFloorY - 78,
             label: distillReady ? '[E] 蒸馏炉灶（取冷凝淡水 / 鲜鱼熬热汤）' : '[E] 蒸馏炉灶（鲜鱼熬热汤 · 冷凝水蓄积中）',
             onTrigger: () => {
-              if (consumeFromPocketOrHold('bass', 1) || consumeFromPocketOrHold('snapper', 1)) {
-                addItemToSlots(state.pocket, 'soup', 1);
-                Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
-                showLootToast('soup', '+1 (鲜鱼热汤装入随身栏)');
+              const hasFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass')
+                + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') > 0;
+              if (hasFish) {
+                const dest = addItemToPocketOrHold('soup', 1);
+                if (dest) {
+                  if (!consumeFromPocketOrHold('bass', 1)) consumeFromPocketOrHold('snapper', 1);
+                  Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
+                  showLootToast('soup', dest === 'pocket' ? '+1 (鲜鱼热汤装入随身栏)' : '+1 (热汤已存入主船铁柜)');
+                } else {
+                  showLootToast('soup', '随身栏与主船铁柜均已满！');
+                }
               } else if (distillReady) {
-                if (addItemToSlots(state.pocket, 'water', 1)) {
+                const dest = addItemToPocketOrHold('water', 1);
+                if (dest) {
                   sb._nextWaterMin = totalNowMin + 150;
                   Sound.loot(); renderBottomPocketBar(); saveGameProgress();
-                  showLootToast('water', '+1 (蒸馏淡水装入随身栏)');
+                  showLootToast('water', dest === 'pocket' ? '+1 (蒸馏淡水装入随身栏)' : '+1 (蒸馏淡水已存入主船铁柜)');
+                } else {
+                  showLootToast('water', '随身栏与主船铁柜均已满！');
                 }
               } else {
                 const leftM = Math.max(1, Math.ceil(sb._nextWaterMin - totalNowMin));
@@ -4457,7 +4480,7 @@ window.V5_RPG_ASSETS = {
                     onPick: () => {
                       if (nScrap >= 2 && nCirc >= 1) {
                         consumeFromPocketOrHold('scrap', 2); consumeFromPocketOrHold('circuit', 1);
-                        addItemToSlots(state.pocket, 'filter', 1);
+                        addItemToPocketOrHold('filter', 1);
                         Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
                         showLootToast('filter', '+1 (合成净水滤芯)');
                       } else showLootToast('craft_lack', '材料不足：需 2废钢 + 1旧世电路');
@@ -4468,7 +4491,7 @@ window.V5_RPG_ASSETS = {
                     onPick: () => {
                       if (nBass >= 1) {
                         consumeFromPocketOrHold('bass', 1);
-                        addItemToSlots(state.pocket, 'jerky', 2);
+                        addItemToPocketOrHold('jerky', 2);
                         Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
                         showLootToast('jerky', '+2 (引擎余热烘制咸鱼干)');
                       } else showLootToast('craft_lack', '材料不足：需 1条银鳞海鲈鱼');
@@ -4479,7 +4502,7 @@ window.V5_RPG_ASSETS = {
                     onPick: () => {
                       if (nScrap >= 3) {
                         consumeFromPocketOrHold('scrap', 3);
-                        addItemToSlots(state.pocket, 'chart', 1);
+                        addItemToPocketOrHold('chart', 1);
                         Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
                         showLootToast('chart', '+1 (锻造防水海图筒)');
                       } else showLootToast('craft_lack', '材料不足：需 3块铆接废钢板');
@@ -6830,6 +6853,7 @@ window.V5_RPG_ASSETS = {
     window.__handleAndroidBack = function () {
       if (state.cannonAim && state.cannonAim.active) {
         state.cannonAim.active = false;
+        renderBottomPocketBar();
         return 'CANNON_AIM_CLOSED';
       }
       if (state.fishingGame && state.fishingGame.active) {
