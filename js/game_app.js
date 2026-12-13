@@ -1612,15 +1612,16 @@
                   renderModalContent(`没有可出售的 ${item.name}`);
                 }
               } else if (state.credits >= item.price) {
-                if (addItemToSlots(state.pocket, item.id, 1)) {
+                const buyDest = addItemToPocketOrHold(item.id, 1);
+                if (buyDest) {
                   state.credits -= item.price;
                   state.flags.atollTradedOnce = true;
                   Sound.loot();
                   renderBottomPocketBar();
                   saveGameProgress();
-                  renderModalContent(`购入 ${item.name}`);
+                  renderModalContent(buyDest === 'hold' ? `购入 ${item.name}（已存入主船铁柜）` : `购入 ${item.name}`);
                 } else {
-                  renderModalContent('随身栏已满！');
+                  renderModalContent('随身栏与主船铁柜均已满！');
                 }
               } else {
                 renderModalContent('水币不足！');
@@ -3032,13 +3033,29 @@
         state.nearPrompt = {
           worldX: 2520, worldY: ATOLL_T1_Y - 88, label: '[E] 晒鱼台（海鲈鱼加工咸鱼干）',
           onTrigger: () => {
-            if (consumeItemFromSlots(state.pocket, 'bass', 1) || consumeItemFromSlots(state.skiffFishSlots, 'bass', 1)) {
-              addItemToSlots(state.pocket, 'jerky', 1);
+            const hasBass = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') > 0;
+            if (!hasBass) {
+              startDialogue([{ speaker: '小汐', bust: 0, text: '随身栏、小船鱼桶和主船铁柜里都没有海鲈鱼，钓一条回来就能晒咸鱼干。' }]);
+              return;
+            }
+            const usedSrc = consumeItemFromSlots(state.pocket, 'bass', 1)
+              ? 'pocket'
+              : (consumeItemFromSlots(state.skiffFishSlots, 'bass', 1)
+                ? 'bucket'
+                : (consumeItemFromSlots(state.shipHoldSlots, 'bass', 1) ? 'hold' : null));
+            if (usedSrc) {
+              const dest = addItemToPocketOrHold('jerky', 1);
+              if (!dest) {
+                if (usedSrc === 'pocket') addItemToSlots(state.pocket, 'bass', 1);
+                else if (usedSrc === 'bucket') addItemToSlots(state.skiffFishSlots, 'bass', 1);
+                else addItemToSlots(state.shipHoldSlots, 'bass', 1);
+                showLootToast('jerky', '随身栏与主船铁柜均已满，先腾一格吧');
+                return;
+              }
               Sound.loot();
               renderBottomPocketBar();
-              showLootToast('jerky', '+1 (已放入下方随身栏)');
-            } else {
-              startDialogue([{ speaker: '小汐', bust: 0, text: '身上和小船鱼桶里还没有海鲈鱼，钓一条回来就能晒咸鱼干。' }]);
+              saveGameProgress();
+              showLootToast('jerky', dest === 'hold' ? '+1 (随身栏满，已转存主船铁柜)' : '+1 (已放入下方随身栏)');
             }
           }
         };
@@ -3325,6 +3342,7 @@
               1300,
               () => {
                 jumpToChapter('mothership');
+                saveGameProgress();
                 startDialogue([
                   { speaker: '小汐', bust: 0, text: '甩开海盗了！现在主船是【RPG亲自操控模式】——默认操控我用 A/D 走动、W/S 爬舱梯，也可以点左上角两个小头像（或按 Tab）随时切换操控三七！' }
                 ]);
@@ -3759,7 +3777,7 @@
             onTrigger: () => {
               const nScrap = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap');
               const nCirc = countItemInSlots(state.pocket, 'circuit') + countItemInSlots(state.shipHoldSlots, 'circuit');
-              const nBass = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass');
+              const nBass = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass');
               const canFilter = nScrap >= 2 && nCirc >= 1;
               const canJerky = nBass >= 1;
               const canChart = nScrap >= 3;
@@ -3767,13 +3785,13 @@
                 [{ speaker: '三七', bust: 2, text: `第4舱段的【废钢精密合成台】就绪（当前废钢:${nScrap} 电路:${nCirc} 海鲈鱼:${nBass}），要加工哪件物资？` }],
                 [
                   {
-                    label: `${canFilter ? '✅' : '🔒'} 合成【铜网净水滤芯】(耗 2废钢 + 1旧电路，售价24水币)`, 
+                    label: `${canFilter ? '✅' : '🔒'} 合成【铜网净水滤芯】(耗 2废钢 + 1旧电路，售价24水币)`,
                     onPick: () => {
                       if (nScrap >= 2 && nCirc >= 1) {
                         consumeFromPocketOrHold('scrap', 2); consumeFromPocketOrHold('circuit', 1);
-                        addItemToPocketOrHold('filter', 1);
+                        const dest = addItemToPocketOrHold('filter', 1);
                         Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
-                        showLootToast('filter', '+1 (合成净水滤芯)');
+                        showLootToast('filter', dest === 'hold' ? '+1 (合成净水滤芯·已存主船铁柜)' : '+1 (合成净水滤芯)');
                       } else showLootToast('craft_lack', '材料不足：需 2废钢 + 1旧世电路');
                     }
                   },
@@ -3781,10 +3799,10 @@
                     label: `${canJerky ? '✅' : '🔒'} 快烘【晒制咸鱼干×2】(耗 1银鳞海鲈鱼)`,
                     onPick: () => {
                       if (nBass >= 1) {
-                        consumeFromPocketOrHold('bass', 1);
-                        addItemToPocketOrHold('jerky', 2);
+                        if (!consumeFromPocketOrHold('bass', 1)) consumeItemFromSlots(state.skiffFishSlots, 'bass', 1);
+                        const dest = addItemToPocketOrHold('jerky', 2);
                         Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
-                        showLootToast('jerky', '+2 (引擎余热烘制咸鱼干)');
+                        showLootToast('jerky', dest === 'hold' ? '+2 (烘制咸鱼干·已存主船铁柜)' : '+2 (引擎余热烘制咸鱼干)');
                       } else showLootToast('craft_lack', '材料不足：需 1条银鳞海鲈鱼');
                     }
                   },
@@ -3793,9 +3811,9 @@
                     onPick: () => {
                       if (nScrap >= 3) {
                         consumeFromPocketOrHold('scrap', 3);
-                        addItemToPocketOrHold('chart', 1);
+                        const dest = addItemToPocketOrHold('chart', 1);
                         Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
-                        showLootToast('chart', '+1 (锻造防水海图筒)');
+                        showLootToast('chart', dest === 'hold' ? '+1 (锻造海图筒·已存主船铁柜)' : '+1 (锻造防水海图筒)');
                       } else showLootToast('craft_lack', '材料不足：需 3块铆接废钢板');
                     }
                   }
