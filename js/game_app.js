@@ -2743,6 +2743,7 @@
               state.flags.drifterSpawned = true;
               p.mode = 'ground';
               Sound.loot();
+              saveGameProgress();
               startDialogue([
                 { speaker: '小汐', bust: 0, text: '（盖着厚被子美美睡了一觉，体力全满！）右边船壳热汤酒馆前围了不少人，过去找那位刚获救的漂流者听听消息。' }
               ]);
@@ -2852,14 +2853,16 @@
                     r: 2 + Math.floor(Math.random() * 3)
                   });
                 }
-                if (!addItemToSlots(state.skiffCargoSlots, underLoot.itemId, 1)) {
-                  addItemToSlots(state.pocket, underLoot.itemId, 1);
-                }
+                let salvDest = null;
+                if (addItemToSlots(state.skiffCargoSlots, underLoot.itemId, 1)) salvDest = '存入小船铝货箱';
+                else if (addItemToSlots(state.pocket, underLoot.itemId, 1)) salvDest = '货箱已满，装入随身栏';
+                else if (addItemToSlots(state.shipHoldSlots, underLoot.itemId, 1)) salvDest = '已转存主船铁柜';
                 state.flags.seg2SalvagedCount++;
                 Sound.loot();
                 renderBottomPocketBar();
                 if (state.activeSpatialContainer === 'skiff_box') renderSpatialContainerDom();
-                showLootToast(underLoot.itemId, '+1 (存入小船铝货箱)');
+                saveGameProgress();
+                showLootToast(underLoot.itemId, salvDest ? `+1 (${salvDest})` : '所有储物格已满，请先整理物资！');
               }
             };
           } else if (Math.abs(sk.localX - (-132)) <= 28) {
@@ -3093,9 +3096,13 @@
               startDialogue([{ speaker: '小汐', bust: 0, text: '今天的公共冷凝淡水已经领过啦，睡一觉到明天或者回主船炉灶蒸馏吧。' }]);
               return;
             }
-            if (addItemToSlots(state.pocket, 'water', 1)) {
+            const dest = addItemToPocketOrHold('water', 1);
+            if (dest) {
               state.flags.lastAtollWaterDay = state.dayCount;
-              Sound.loot(); renderBottomPocketBar(); saveGameProgress(); showLootToast('water', '+1 (今日配额装入随身栏)');
+              Sound.loot(); renderBottomPocketBar(); saveGameProgress();
+              showLootToast('water', dest === 'pocket' ? '+1 (今日配额装入随身栏)' : '+1 (随身已满，已存入主船铁柜)');
+            } else {
+              showLootToast('water', '随身栏与主船铁柜均已满，请先腾出空位！');
             }
           }
         };
@@ -6088,7 +6095,7 @@
         else if (k === 'g' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'album' ? closeModal() : openModal('album'); }
         else if (k === 'o' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'settings' ? closeModal() : openModal('settings'); }
         else if (e.key === 'Escape') {
-          if (state.cannonAim && state.cannonAim.active) { state.cannonAim.active = false; }
+          if (state.cannonAim && state.cannonAim.active) { state.cannonAim.active = false; renderBottomPocketBar(); }
           else if (state.fishingGame && state.fishingGame.active) { state.fishingGame.active = false; state.player.mode = 'ground'; }
           else if (state.activeSpatialContainer) closeSpatialContainer();
           else if (state.modalOpen) closeModal();
