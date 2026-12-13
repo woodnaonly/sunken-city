@@ -527,13 +527,13 @@
       <div id="cgOverlay" class="hidden absolute inset-0 z-30 bg-[#04070b] flex flex-col justify-between pointer-events-auto">
         <canvas id="cgViewCanvas" width="960" height="540" class="pixel-canvas absolute inset-0 w-full h-full"></canvas>
 
-        <div id="cgBlackTextLayer" class="hidden absolute inset-0 bg-[#030508] flex flex-col items-center justify-center px-6 sm:px-16 text-center">
+        <div id="cgBlackTextLayer" class="hidden absolute inset-0 flex flex-col items-center justify-center px-6 sm:px-16 text-center" style="background: radial-gradient(circle at 50% 42%, rgba(10,20,32,0.72) 0%, rgba(3,7,13,0.92) 78%);">
           <p id="cgBlackNarration" class="text-sm sm:text-lg text-[#f2eadb] leading-loose tracking-wider font-medium max-w-2xl whitespace-pre-line"></p>
           <span class="text-[11px] text-amber-300/75 mt-6 tracking-widest animate-pulse">点击画面或按 [E / 空格] 继续 ▾</span>
         </div>
 
         <div class="relative z-10 w-full flex items-center justify-between px-4 py-2.5 bg-gradient-to-b from-black/75 to-transparent text-xs text-amber-200/85">
-          <span id="cgHeaderTitle" class="font-semibold tracking-wider">《水世界》320×180 实时像素动态过场</span>
+          <span id="cgHeaderTitle" class="font-semibold tracking-wider">《水世界》· 淹没纪元</span>
           <button id="skipCgBtn" type="button" class="pixel-pill px-3 py-1 rounded text-xs">跳过演出 ▶</button>
         </div>
 
@@ -947,37 +947,37 @@ window.V5_RPG_ASSETS = {
       {
         id: 'cg1', imgKey: 'cg1World', unlocked: true,
         blackText: '旧历终结百年后，极冰崩塌，暴涨的汪洋吞没了九成九的大陆。\n幸存的权贵精英筑起百米防洪巨墙，独占最后露出海面的山巅陆地，定下严苛的准入配额……',
-        title: '序幕 I · 高墙陆地与海上环礁（320×180动态像素）',
+        title: '序幕 I · 高墙陆地与海上环礁',
         desc: '没有准入名额的绝大多数人类，只能漂泊在淹没的高架桥与苦海之上，用废弃船壳、塑料浮筒与锈集装箱拼凑出海上聚落“环礁”艰难求生。'
       },
       {
         id: 'cg2', imgKey: 'cg2Biolab', unlocked: true,
         blackText: '然而，连高墙内的最后陆地也在被逐年抬升的海水蚕食。\n为了适应终将彻底淹没的世界，岸上生物研究所启动了禁忌的“新人类基因工程”……',
-        title: '序幕 II · 岸上基因培育温室（320×180动态像素）',
+        title: '序幕 II · 岸上基因培育温室',
         desc: '失去户籍的底层流民被秘密送入岸上混凝土培育室，在幽绿的营养液水柜中植入深海鱼类基因——唯有长出鱼鳃并熬过排异反应的实验体才能活下来。'
       },
       {
         id: 'cg3', imgKey: 'cg3Escape', unlocked: true,
         blackText: '一个特大暴雨之夜，山洪与落雷击穿了岸上培育室的主变电站。\n刺耳的断电警报声中，37号培养水柜的电磁高压锁骤然失效……',
-        title: '序幕 III · 暴雨断电夜·37号破柜脱逃（320×180动态像素）',
+        title: '序幕 III · 暴雨断电夜·37号破柜脱逃',
         desc: '赤脚、仅穿湿透灰背心的【实验品37号】撞碎钢化玻璃跃出营养液！趁安保追兵封锁前，他必须逃出这座封闭实验室，从海崖跃入脚下的深海！'
       },
       {
         id: 'cg4', imgKey: 'cg4Trawl', unlocked: false,
         blackText: '潜过海崖暗流深处，一张带着铁钩的深海拖网忽然从黑暗海面兜头罩下……',
-        title: '第四幕 · 暗夜探照灯与海盗拖网（320×180动态像素）',
+        title: '第四幕 · 暗夜探照灯与海盗拖网',
         desc: '摆脱岸上追兵的37号被【锈钩帮】铁甲炮艇用拖网捞出水面。看他懂管路机械，海盗扔给他一件死去机修工的破黄夹克干苦力，干完便锁入底舱铁笼。'
       },
       {
         id: 'cg5', imgKey: 'cg5Atoll', unlocked: false,
         blackText: '',
-        title: '第五幕 · 锈锚环礁的热汤与烟火（320×180动态像素）',
+        title: '第五幕 · 锈锚环礁的热汤与烟火',
         desc: '暮色灯火下的锈锚环礁码头，拾荒少女小汐系好满载而归的工位小船。酒馆前获救的漂流者捧着热气腾腾的鲜鱼汤，道出了西外海海战遗留大量浮物的情报。'
       },
       {
         id: 'cg6', imgKey: 'cg6Brig', unlocked: false,
         blackText: '',
-        title: '第六幕 · 底舱撬锁与“三七”之名（320×180动态像素）',
+        title: '第六幕 · 底舱撬锁与“三七”之名',
         desc: '头顶甲板炮火连天、两伙海盗黑吃黑混战之际，小汐潜回摇晃的钢铁底舱撬开脚镣：“37号像牲口烙印，以后我就叫你【三七】——跟紧我，咱们夺船走！”'
       }
     ];
@@ -1976,6 +1976,8 @@ window.V5_RPG_ASSETS = {
 
       const blackLayer = document.getElementById('cgBlackTextLayer');
       const captionBar = document.getElementById('cgCaptionBar');
+      const hdrEl = document.getElementById('cgHeaderTitle');
+      if (hdrEl) hdrEl.textContent = cg.title ? `《水世界》· ${cg.title}` : '《水世界》· 淹没纪元';
 
       if (state.cgPlayer.phase === 'black_text' && cg.blackText) {
         blackLayer.classList.remove('hidden');
@@ -2243,7 +2245,7 @@ window.V5_RPG_ASSETS = {
             const effPrice = isSellable ? getSellPrice(item) : item.price;
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'pixel-slot rounded p-2 text-left flex items-center gap-2 relative';
+            btn.className = isHot ? 'pixel-slot rounded p-2 text-left flex items-center gap-2 relative ring-1 ring-amber-400/80 bg-amber-950/35' : 'pixel-slot rounded p-2 text-left flex items-center gap-2 relative';
             btn.innerHTML = `
               <canvas width="40" height="40" class="pixel-img w-8 h-8 shrink-0"></canvas>
               <div class="min-w-0 flex-1">
@@ -4090,11 +4092,12 @@ window.V5_RPG_ASSETS = {
         if (p.mode === 'ground') {
           const onUpper = Math.abs(p.y - geo.upperDeckY) < 18;
           p.y = onUpper ? geo.upperDeckY : geo.lowerFloorY;
+          const minX = onUpper ? (geo.cabinX0 - 24) : (geo.cabinX0 + 22);
+          const maxX = onUpper ? (geo.cabinX0 + geo.cols * 128 + 18) : (geo.cabinX0 + geo.cols * 128 - 22);
+          p.x = Math.max(minX, Math.min(maxX, p.x));
           p.moving = dx !== 0;
           if (dx !== 0) {
             p.face = dx > 0 ? 1 : -1;
-            const minX = onUpper ? (geo.cabinX0 - 24) : (geo.cabinX0 + 22);
-            const maxX = onUpper ? (geo.cabinX0 + geo.cols * 128 + 18) : (geo.cabinX0 + geo.cols * 128 - 22);
             const nx = Math.max(minX, Math.min(maxX, p.x + dx * WALK_SPEED * dt));
             const dlt = Math.abs(nx - p.x);
             p.x = nx;
@@ -4692,8 +4695,33 @@ window.V5_RPG_ASSETS = {
       const levX = Math.round(650 - state.cameraX), levY = LAB_2F_Y - 52;
       ctx.fillStyle = '#27313d';
       ctx.fillRect(levX, levY, 22, 30);
-      ctx.fillStyle = state.flags.labDoorUnlocked ? '#22c55e' : '#ef4444';
+      // Ambient rising green pixel bubbles inside indoor bio-tanks (x = 95..950)
+      for (let bi = 0; bi < 14; bi++) {
+        const tankX = 115 + (bi % 7) * 128 + ((bi * 19) % 34) - state.cameraX;
+        if (tankX < -20 || tankX > 980) continue;
+        const cycle = (state.time * (0.45 + (bi % 3) * 0.14) + bi * 0.37) % 1;
+        const by = Math.round(LAB_1F_Y - 26 - cycle * 112);
+        const bx = Math.round(tankX + Math.sin(state.time * 3.1 + bi) * 3);
+        ctx.fillStyle = `rgba(134, 239, 172, ${(0.55 * (1 - cycle * 0.6)).toFixed(2)})`;
+        ctx.fillRect(bx, by, (bi % 2) ? 3 : 2, (bi % 2) ? 3 : 2);
+      }
+      // 2F Emergency Switch & 1F Exit Door pulsing red/green status LEDs
+      const ledPulse = 0.55 + 0.45 * Math.sin(state.time * 6.0);
+      const ledCol = state.flags.labDoorUnlocked ? '#22c55e' : '#ef4444';
+      ctx.fillStyle = ledCol;
       ctx.fillRect(levX + 7, levY + (state.flags.labDoorUnlocked ? 16 : 5), 8, 9);
+      const swHalo = ctx.createRadialGradient(levX + 11, levY + 10, 2, levX + 11, levY + 10, 24);
+      swHalo.addColorStop(0, state.flags.labDoorUnlocked ? 'rgba(34,197,94,0.48)' : `rgba(239,68,68,${(0.58 * ledPulse).toFixed(2)})`);
+      swHalo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = swHalo;
+      ctx.fillRect(levX - 14, levY - 14, 50, 50);
+      const doorLedX = Math.round(1026 - state.cameraX);
+      if (doorLedX > -30 && doorLedX < 990) {
+        ctx.fillStyle = '#111821';
+        ctx.fillRect(doorLedX - 6, LAB_1F_Y - 124, 12, 10);
+        ctx.fillStyle = ledCol;
+        ctx.fillRect(doorLedX - 3, LAB_1F_Y - 121, 6, 4);
+      }
       if (!state.flags.labDoorUnlocked) {
         ctx.fillStyle = 'rgba(239, 68, 68, 0.76)';
         ctx.fillRect(Math.round(1044 - state.cameraX), LAB_1F_Y - 130, 7, 130);
@@ -5607,6 +5635,28 @@ window.V5_RPG_ASSETS = {
       subG.addColorStop(1, 'rgba(11, 19, 26, 0.92)');
       ctx.fillStyle = subG;
       ctx.fillRect(0, wl, 960, 540 - wl);
+
+      if (!state.cannonAim.active && !state.flags.enemyPirateBurning) {
+        const px = 312, py = 54, pw = 336, ph = 34;
+        ctx.fillStyle = 'rgba(17, 24, 33, 0.90)';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.fillStyle = '#b48a3e';
+        ctx.fillRect(px, py, 3, 3); ctx.fillRect(px + pw - 3, py, 3, 3);
+        ctx.fillRect(px, py + ph - 3, 3, 3); ctx.fillRect(px + pw - 3, py + ph - 3, 3, 3);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(px + 8, py + 11, 8, 12);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(px + 10, py + 13, 4, 8);
+        ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#fde68a';
+        ctx.fillText('敌方护卫舰 · 轮机舱完整', px + 22, py + 15);
+        ctx.fillStyle = state.flags.carryingCannonShell ? '#6ee7b7' : '#cbd5e1';
+        ctx.fillText(
+          state.flags.carryingCannonShell ? '炮弹已抱起：左行至船首主炮按 [E] 上膛开火！' : '步骤 1/2：右行至黄铜弹药架按 [E] 抱取破甲弹',
+          px + 22, py + 29
+        );
+      }
 
       if (state.cannonAim.active) {
         ctx.fillStyle = 'rgba(5, 9, 15, 0.50)';
