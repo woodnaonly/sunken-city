@@ -281,12 +281,12 @@
     ];
 
     const SEA_MAP_LANDMARKS = [
-      { id: 'shallows',  name: '微光浅滩沉郊', x: 138, y: 186, theme: 'shallows' },
-      { id: 'atoll',     name: '锈锚环礁大本营', x: 232, y: 238, theme: 'atoll_bay', isAtoll: true },
-      { id: 'battle',    name: '西外海战区残骸', x: 345, y: 142, theme: 'battle_oil' },
-      { id: 'farm_isle', name: '白沙浮耕礁',     x: 432, y: 252, theme: 'shallows' },
-      { id: 'oil_belt',  name: '断折钻井油带',   x: 496, y: 122, theme: 'battle_oil' },
-      { id: 'abyss',     name: '寂静沉城海沟',   x: 595, y: 196, theme: 'sunken_abyss' }
+      { id: 'shallows',  name: '微光浅滩沉郊', x: 138, y: 186, theme: 'shallows',     rewardItem: 'scrap',   rewardQty: 2, bonusCredits: 12, lore: '旧世高架桥墩半淹在碧蓝浅海里，漂浮着成片可拆解的铆接钢板。' },
+      { id: 'atoll',     name: '锈锚环礁大本营', x: 232, y: 238, theme: 'atoll_bay', isAtoll: true, rewardItem: 'water', rewardQty: 1, bonusCredits: 0, lore: '废钢与塑料浮筒铆接而成的海上避风港，阿琳的杂货铺与鲁伯的船坞就在这里。' },
+      { id: 'battle',    name: '西外海战区残骸', x: 345, y: 142, theme: 'battle_oil',   rewardItem: 'circuit', rewardQty: 1, bonusCredits: 24, lore: '两伙海盗黑吃黑留下的浮油残骸带，散落着完好的旧世电路模块。' },
+      { id: 'farm_isle', name: '白沙浮耕礁',     x: 432, y: 252, theme: 'shallows',     rewardItem: 'seeds',   rewardQty: 1, bonusCredits: 18, lore: '漂浮耕农用废油桶搭建的无土浅礁，常有耐盐菜种与黑泥土随潮漂流。' },
+      { id: 'oil_belt',  name: '断折钻井油带',   x: 496, y: 122, theme: 'battle_oil',   rewardItem: 'filter',  rewardQty: 1, bonusCredits: 28, lore: '锈蚀的海上钻井平台斜插在油污浪谷中，工业铜网滤芯在这里俯拾皆是。' },
+      { id: 'abyss',     name: '寂静沉城海沟',   x: 595, y: 196, theme: 'sunken_abyss', rewardItem: 'chart',   rewardQty: 1, bonusCredits: 40, lore: '旧纪元大教堂尖塔与无线电铁塔刺出深蓝海面，海沟深处闪着幽蓝荧光。' }
     ];
 
     const CHARACTER_DOSSIERS = {
@@ -614,6 +614,8 @@
       // 1-5 Tile-Assembled Pirate Gun Deck Battle
       cannonAim: { active: false, reticlePhase: 0 },
       cannonFlight: { active: false, t: 0, dur: 0.54, startX: 430, startY: 310, endX: 710, endY: 295 },
+      cannonRecoil: 0,
+      cannonVfx: [], // [{x,y,vx,vy,t,maxT,kind:'smoke'|'casing'|'spark'}]
       explosions: [],
       pirateDeckCrew: [
         { col: 0, x: 615, minX: 555, maxX: 705, dir: -1, spd: 44 },
@@ -637,7 +639,8 @@
           { x: 138, y: 186, r: 95 },
           { x: 232, y: 238, r: 105 },
           { x: 345, y: 142, r: 78 }
-        ]
+        ],
+        discoveredLandmarks: ['shallows', 'atoll', 'battle']
       },
 
       cameraX: 0, cameraY: 0,
@@ -1048,9 +1051,9 @@
         hudCtx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
         if (state.segment === 'mothership') {
           hudCtx.fillText(`${heroLabel} · 双人船(${sb.hullCols}舱瓦)`, 84, 21);
-          hudCtx.fillStyle = '#bae6fd';
+          hudCtx.fillStyle = sb.targetMapX !== null ? '#7dd3fc' : '#fde68a';
           hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
-          hudCtx.fillText(sb.targetMapX !== null ? `航行→${sb.targetLabel}` : `体力 ${Math.round(state.stamina)} · 🪙${state.credits}`, 84, 71);
+          hudCtx.fillText(sb.targetMapX !== null ? `🧭 航行→${sb.targetLabel}` : `体力 ${Math.round(state.stamina)} · 🪙${state.credits}`, 84, 66);
         } else {
           const waterCnt = countItemInSlots(state.pocket, 'water');
           hudCtx.fillText(`${heroLabel}  HP ${state.hp}`, 84, 21);
@@ -1126,7 +1129,8 @@
             mapX: Math.round(state.starterBoat.mapX),
             mapY: Math.round(state.starterBoat.mapY),
             regionThemeKey: state.starterBoat.regionThemeKey,
-            exploredPoints: state.starterBoat.exploredPoints.slice(-24)
+            exploredPoints: state.starterBoat.exploredPoints.slice(-24),
+            discoveredLandmarks: Array.isArray(state.starterBoat.discoveredLandmarks) ? state.starterBoat.discoveredLandmarks.slice(0, 12) : ['shallows', 'atoll', 'battle']
           }
         };
         window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
@@ -1489,29 +1493,41 @@
       if (state.modalView === 'bag' || state.modalView === 'shop') {
         const isShop = state.modalView === 'shop';
         if (isShop) {
+          const sellableIds = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'];
+          const hotSellId = sellableIds[(Math.max(1, state.dayCount) - 1) % sellableIds.length];
+          const hotItem = ITEMS_DB[hotSellId];
+          const getSellPrice = (it) => it.id === hotSellId ? Math.round(it.price * 1.35) : it.price;
+          const totalSellableQty = sellableIds.reduce((acc, id) =>
+            acc + countItemInSlots(state.pocket, id) + countItemInSlots(state.skiffCargoSlots, id) + countItemInSlots(state.skiffFishSlots, id), 0);
+
           wrap.innerHTML = `
-            <div class="flex items-center justify-between text-xs mb-2">
-              <span class="text-amber-200 font-semibold">🏪 锈锚环礁纯0°废钢杂货铺（出售随身与小船箱桶渔获物资，或购入黑泥土菜种）</span>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
+              <span class="text-amber-200 font-semibold">🏪 锈锚环礁废钢杂货铺 · <span class="text-amber-300">今日紧缺高价收购：${hotItem.name} (+35%)</span></span>
               <span class="text-emerald-300 font-bold">水币：🪙 ${state.credits} ${statusNote ? '· ' + statusNote : ''}</span>
             </div>
             <div id="shopGridWrap" class="grid grid-cols-3 sm:grid-cols-4 gap-2"></div>
-            <div class="flex items-center justify-between pt-2.5 text-xs text-amber-200/90">
-              <span>提示：点击海鱼/废钢/滤芯/海图筒为【卖出】，点击黑泥土/菜种/淡水/热汤为【购入随身栏】。</span>
-              <button id="shopDoneBtn" type="button" class="pixel-pill active px-3 py-1 rounded">完成交易</button>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 text-xs text-amber-200/90">
+              <span>倒挂行情：淡水与黑泥土昂贵，海鱼/废钢/电路点击即可卖出。</span>
+              <div class="flex items-center gap-2">
+                <button id="shopSellAllBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-emerald-300">${totalSellableQty > 0 ? `一键卖出渔获/废钢 (${totalSellableQty})` : '无可售物资'}</button>
+                <button id="shopDoneBtn" type="button" class="pixel-pill active px-3 py-1 rounded">完成交易</button>
+              </div>
             </div>
           `;
           const sg = wrap.querySelector('#shopGridWrap');
           Object.values(ITEMS_DB).forEach((item) => {
             const cnt = countItemInSlots(state.pocket, item.id) + countItemInSlots(state.skiffCargoSlots, item.id) + countItemInSlots(state.skiffFishSlots, item.id);
-            const isSellable = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'].includes(item.id);
+            const isSellable = sellableIds.includes(item.id);
+            const isHot = isSellable && item.id === hotSellId;
+            const effPrice = isSellable ? getSellPrice(item) : item.price;
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'pixel-slot rounded p-2 text-left flex items-center gap-2';
+            btn.className = 'pixel-slot rounded p-2 text-left flex items-center gap-2 relative';
             btn.innerHTML = `
               <canvas width="40" height="40" class="pixel-img w-8 h-8 shrink-0"></canvas>
               <div class="min-w-0 flex-1">
-                <div class="text-xs font-semibold text-amber-100 truncate">${item.name}</div>
-                <div class="text-[10px] ${isSellable ? 'text-emerald-300' : 'text-sky-300'}">${isSellable ? `售+🪙${item.price}` : `买-🪙${item.price}`} · 持:${cnt}</div>
+                <div class="text-xs font-semibold text-amber-100 truncate">${item.name}${isHot ? ' 🔥' : ''}</div>
+                <div class="text-[10px] ${isHot ? 'text-amber-300 font-bold' : (isSellable ? 'text-emerald-300' : 'text-sky-300')}">${isSellable ? `售+🪙${effPrice}` : `买-🪙${effPrice}`} · 持:${cnt}</div>
               </div>
             `;
             drawItemIconToCanvas(btn.querySelector('canvas'), item.icon);
@@ -1521,11 +1537,11 @@
                   || consumeItemFromSlots(state.skiffCargoSlots, item.id, 1)
                   || consumeItemFromSlots(state.skiffFishSlots, item.id, 1);
                 if (sold) {
-                  state.credits += item.price;
+                  state.credits += effPrice;
                   state.flags.atollTradedOnce = true;
                   Sound.loot();
                   renderBottomPocketBar();
-                  renderModalContent(`卖出 ${item.name} +🪙${item.price}`);
+                  renderModalContent(`卖出 ${item.name} +🪙${effPrice}`);
                 } else {
                   renderModalContent(`没有可出售的 ${item.name}`);
                 }
@@ -1544,6 +1560,31 @@
               }
             });
             sg.appendChild(btn);
+          });
+          wrap.querySelector('#shopSellAllBtn').addEventListener('click', () => {
+            let earned = 0, soldCount = 0;
+            sellableIds.forEach((id) => {
+              const it = ITEMS_DB[id];
+              const pEach = getSellPrice(it);
+              [state.pocket, state.skiffCargoSlots, state.skiffFishSlots].forEach((arr) => {
+                for (let i = 0; i < arr.length; i++) {
+                  if (arr[i] && arr[i].id === id) {
+                    soldCount += arr[i].qty;
+                    earned += arr[i].qty * pEach;
+                    arr[i] = null;
+                  }
+                }
+              });
+            });
+            if (soldCount > 0) {
+              state.credits += earned;
+              state.flags.atollTradedOnce = true;
+              Sound.critLoot();
+              renderBottomPocketBar();
+              renderModalContent(`一键卖出 ${soldCount} 件物资 +🪙${earned}`);
+            } else {
+              renderModalContent('随身栏与小船箱桶里暂无可售物资');
+            }
           });
           wrap.querySelector('#shopDoneBtn').addEventListener('click', () => {
             closeModal();
@@ -1610,10 +1651,11 @@
       if (state.modalView === 'chart') {
         const sb = state.starterBoat;
         const canSail = state.segment === 'mothership';
+        const discList = Array.isArray(sb.discoveredLandmarks) ? sb.discoveredLandmarks : ['shallows', 'atoll', 'battle'];
         wrap.innerHTML = `
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
-            <span class="text-amber-200 font-semibold">🧭 像素航海海图与动态战争迷雾（点击任意海域或迷雾区即可驾船破雾航行！）</span>
-            <span id="chartCoordHint" class="text-sky-300">${statusNote || (canSail ? '点击海图任意位置设定航向' : '点击海图将直接切入双人起始船起航')}</span>
+            <span class="text-amber-200 font-semibold">🧭 像素航海海图（已破雾海域 ${discList.length}/${SEA_MAP_LANDMARKS.length} · 点击任意位置破雾航行）</span>
+            <span id="chartCoordHint" class="text-sky-300">${statusNote || (canSail ? '点击海图任意海域设定航向' : '点击海图将直接切入双人起始船起航')}</span>
           </div>
           <div class="relative w-full flex justify-center">
             <canvas id="seaChartInteractiveCv" width="680" height="312" class="pixel-img w-full max-w-[740px] h-auto rounded cursor-crosshair shadow-xl"></canvas>
@@ -1642,20 +1684,36 @@
       }
 
       if (state.modalView === 'journal') {
+        const disc = Array.isArray(state.starterBoat.discoveredLandmarks) ? state.starterBoat.discoveredLandmarks : ['shallows', 'atoll', 'battle'];
         wrap.innerHTML = `
           <div class="flex flex-col gap-2.5 text-xs">
-            <div class="pixel-slot rounded p-3">
-              <div class="text-amber-300 font-bold mb-1">📌 当前行动目标</div>
+            <div class="pixel-slot rounded p-2.5">
+              <div class="text-amber-300 font-bold mb-0.5">📌 当前行动目标</div>
               <div class="text-sm text-slate-100 font-medium">${getActiveObjectiveText()}</div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div class="pixel-slot rounded p-3">
-                <div class="text-sky-300 font-bold mb-1">🤿 戴夫级深潜与双梯实验室</div>
-                <p class="text-slate-300 leading-relaxed">实验室内设左右双检修梯上下绕开漏电液池，冲出外墙防爆门在海崖纵身跃水后进入深海峡谷：躲避水面巡逻艇船底探照灯，靠近海底发光巨蚌珊瑚泉回满氧气。</p>
+            <div class="pixel-slot rounded p-2.5">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-sky-300 font-bold">🧭 六大海域探索图鉴（已破雾 ${disc.length}/${SEA_MAP_LANDMARKS.length}）</span>
+                <span class="text-[11px] text-amber-200/80">首次破雾抵达海域可获额外探索补给</span>
               </div>
-              <div class="pixel-slot rounded p-3">
-                <div class="text-emerald-300 font-bold mb-1">⚓ 双主角切换 RPG 起始船</div>
-                <p class="text-slate-300 leading-relaxed">主船默认亲自操控小汐（A/D走动、W/S背视爬舱梯、走近船舵/铁柜/蒸馏灶/吊挂小船按 E 交互）；点击左上角双角色小头像或按 Tab 可随时切换操控三七，另一人自动值班作业。</p>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                ${SEA_MAP_LANDMARKS.map((lm) => {
+                  const found = disc.includes(lm.id);
+                  return `<div class="rounded px-2 py-1.5 bg-[#0c131c]/80">
+                    <div class="font-bold text-[11px] ${found ? 'text-emerald-300' : 'text-slate-500'}">${found ? '✓ ' + lm.name : '？ 未探索迷雾海域'}</div>
+                    <div class="text-[10px] text-slate-400 leading-snug mt-0.5">${found ? lm.lore : '在主船掌舵打开迷雾海图向该方位航行以解锁。'}</div>
+                  </div>`;
+                }).join('')}
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div class="pixel-slot rounded p-2.5">
+                <div class="text-sky-300 font-bold mb-0.5">🤿 戴夫级深潜与双梯实验室</div>
+                <p class="text-slate-300 leading-relaxed">双检修梯绕开漏电液池，海崖跳水潜入深海峡谷：躲避巡逻艇探照灯，贴近海底发光巨蚌回满氧气并开启补给舱。</p>
+              </div>
+              <div class="pixel-slot rounded p-2.5">
+                <div class="text-emerald-300 font-bold mb-0.5">⚓ 双主角切换 RPG 起始船</div>
+                <p class="text-slate-300 leading-relaxed">默认操控小汐，点击左上双头像或按 Tab 一键切换三七；扩建第4舱解锁废钢合成台，放下尾吊小船探索外海。</p>
               </div>
             </div>
           </div>
@@ -1776,10 +1834,12 @@
           c.fillStyle = '#fef3c7'; c.textAlign = 'center';
           c.fillText(lm.name, lm.x, lm.y + 21);
         } else {
-          c.fillStyle = 'rgba(148, 163, 184, 0.55)';
-          c.font = 'bold 11px "Inter", sans-serif';
+          c.fillStyle = 'rgba(148, 163, 184, 0.45)';
+          c.beginPath(); c.arc(lm.x, lm.y, 4, 0, Math.PI * 2); c.fill();
+          c.fillStyle = 'rgba(148, 163, 184, 0.72)';
+          c.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
           c.textAlign = 'center';
-          c.fillText('？迷雾海域', lm.x, lm.y);
+          c.fillText('？迷雾海域', lm.x, lm.y + 18);
         }
       });
 
@@ -2135,6 +2195,16 @@
           }, 520);
         }
       }
+      if (state.cannonRecoil > 0) state.cannonRecoil = Math.max(0, state.cannonRecoil - dt * 3.8);
+      state.cannonVfx = state.cannonVfx.filter((v) => {
+        v.t += dt;
+        v.x += v.vx * dt;
+        v.y += v.vy * dt;
+        if (v.kind === 'casing') v.vy += 290 * dt;
+        else if (v.kind === 'spark') v.vy += 180 * dt;
+        else { v.vx *= 0.94; v.vy -= 10 * dt; }
+        return v.t < v.maxT;
+      });
       state.explosions.forEach((ex) => { ex.t += dt; });
       state.explosions = state.explosions.filter((ex) => ex.t < ex.maxT);
 
@@ -3103,15 +3173,36 @@
       if (!state.cannonAim.active) return;
       state.cannonAim.active = false;
       state.flags.carryingCannonShell = false;
-      state.screenShake = 7.5;
+      state.screenShake = 8.5;
+      state.cannonRecoil = 1.0;
       Sound.cannon();
       renderBottomPocketBar();
+      const sx = 415 - state.cameraX;
+      const sy = PIRATE_DECK_Y - 46;
       state.cannonFlight.active = true;
       state.cannonFlight.t = 0;
-      state.cannonFlight.startX = 415 - state.cameraX;
-      state.cannonFlight.startY = PIRATE_DECK_Y - 46;
+      state.cannonFlight.startX = sx;
+      state.cannonFlight.startY = sy;
       state.cannonFlight.endX = 725 - state.cameraX * 0.4;
       state.cannonFlight.endY = 278;
+      // Spawn muzzle powder smoke puffs + ejected brass shell casing
+      for (let i = 0; i < 10; i++) {
+        state.cannonVfx.push({
+          kind: 'smoke',
+          x: sx + 8 + (Math.random() - 0.5) * 10,
+          y: sy + (Math.random() - 0.5) * 8,
+          vx: 38 + Math.random() * 68,
+          vy: -24 - Math.random() * 34,
+          t: 0, maxT: 0.48 + Math.random() * 0.32,
+          sz: 5 + Math.random() * 6
+        });
+      }
+      state.cannonVfx.push({
+        kind: 'casing',
+        x: sx - 28, y: sy + 2,
+        vx: -55 - Math.random() * 22, vy: -95,
+        t: 0, maxT: 0.85, sz: 4
+      });
     }
 
     // --- POINT 3 & POINT 4: CALIBRATED TILE-ASSEMBLED STARTER BOAT IN DIRECT RPG CONTROL MODE + PARTNER AI! ---
@@ -3164,8 +3255,28 @@
             if (d < bestD) { bestD = d; nearest = lm; }
           });
           sb.regionThemeKey = nearest.theme;
-          Sound.loot();
-          showLootToast('chart', `已破雾抵达：${sb.targetLabel}`);
+          if (!Array.isArray(sb.discoveredLandmarks)) sb.discoveredLandmarks = ['shallows', 'atoll', 'battle'];
+          const nearEnough = bestD <= 46;
+          if (nearEnough && !sb.discoveredLandmarks.includes(nearest.id)) {
+            sb.discoveredLandmarks.push(nearest.id);
+            if (nearest.bonusCredits > 0) state.credits += nearest.bonusCredits;
+            if (nearest.rewardItem) {
+              if (!addItemToSlots(state.pocket, nearest.rewardItem, nearest.rewardQty || 1)) {
+                addItemToSlots(state.shipHoldSlots, nearest.rewardItem, nearest.rewardQty || 1);
+              }
+            }
+            Sound.critLoot();
+            renderBottomPocketBar();
+            const rwName = nearest.rewardItem && ITEMS_DB[nearest.rewardItem] ? ITEMS_DB[nearest.rewardItem].name : '';
+            showLootToast(nearest.rewardItem || 'chart', `首航发现【${nearest.name}】！+${rwName}${nearest.bonusCredits ? ' · +🪙' + nearest.bonusCredits : ''}`);
+            startDialogue([
+              { speaker: state.heroId === 'xiaoxi' ? '小汐' : '三七', bust: state.heroId === 'xiaoxi' ? 0 : 2, text: `【新海域破雾】抵达${nearest.name}！${nearest.lore} 已顺手打捞到 ${rwName} 与 ${nearest.bonusCredits} 水币！` }
+            ]);
+          } else {
+            Sound.loot();
+            showLootToast('chart', `已破雾抵达：${sb.targetLabel}`);
+          }
+          saveGameProgress();
         } else {
           sb.mapX += (mdx / dist) * mapSpd * dt;
           sb.mapY += (mdy / dist) * mapSpd * dt;
@@ -3554,6 +3665,33 @@
           ctx.beginPath();
           ctx.moveTo(460, horizonY); ctx.lineTo(590, horizonY - 135); ctx.lineTo(725, horizonY - 165); ctx.lineTo(880, horizonY - 95); ctx.lineTo(960, horizonY);
           ctx.fill();
+        } else if (th.landmark === 'cathedral_spires') {
+          // Submerged old-world gothic cathedral spires & rusted radio towers emerging from the abyssal horizon
+          const sOff = -Math.floor((scrollX * 0.16) % 440);
+          for (let sx = sOff; sx < 1040; sx += 440) {
+            ctx.fillStyle = '#152742';
+            // Main sunken tower body
+            ctx.fillRect(sx + 68, horizonY - 76, 46, 76);
+            ctx.beginPath();
+            ctx.moveTo(sx + 64, horizonY - 76); ctx.lineTo(sx + 91, horizonY - 148); ctx.lineTo(sx + 118, horizonY - 76);
+            ctx.fill();
+            // Secondary broken spire & lattice radio mast
+            ctx.fillRect(sx + 132, horizonY - 54, 28, 54);
+            ctx.beginPath();
+            ctx.moveTo(sx + 130, horizonY - 54); ctx.lineTo(sx + 146, horizonY - 102); ctx.lineTo(sx + 162, horizonY - 54);
+            ctx.fill();
+            ctx.fillRect(sx + 260, horizonY - 118, 4, 118);
+            ctx.fillRect(sx + 248, horizonY - 92, 28, 3);
+            ctx.fillRect(sx + 252, horizonY - 68, 20, 3);
+            // Faint bioluminescent cyan abyssal beacon pulse
+            const pulse = 0.4 + 0.55 * Math.sin(state.time * 2.4 + sx * 0.02);
+            ctx.fillStyle = `rgba(56, 189, 248, ${pulse.toFixed(2)})`;
+            ctx.fillRect(sx + 89, horizonY - 150, 4, 4);
+            ctx.fillRect(sx + 260, horizonY - 122, 4, 4);
+            // Glowing sunken stained-glass rose window slit
+            ctx.fillStyle = `rgba(125, 211, 252, ${(pulse * 0.6).toFixed(2)})`;
+            ctx.fillRect(sx + 86, horizonY - 52, 10, 14);
+          }
         }
       }
 
@@ -4434,6 +4572,21 @@
         ctx.beginPath(); ctx.arc(curX, curY, 6, 0, Math.PI * 2); ctx.fill();
       }
 
+      // Cannon smoke puffs, spinning brass shell casings & sparks
+      state.cannonVfx.forEach((v) => {
+        const pr = v.t / v.maxT;
+        if (v.kind === 'smoke') {
+          ctx.fillStyle = `rgba(226, 232, 240, ${(0.72 * (1 - pr)).toFixed(2)})`;
+          const s = Math.round(v.sz + pr * 10);
+          ctx.fillRect(Math.round(v.x - s / 2), Math.round(v.y - s / 2), s, s);
+        } else if (v.kind === 'casing') {
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(Math.round(v.x), Math.round(v.y), 6, 3);
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(Math.round(v.x + 1), Math.round(v.y + 1), 3, 2);
+        }
+      });
+
       state.explosions.forEach((exObj) => {
         const pRatio = exObj.t / exObj.maxT;
         if (exObj.isSplash) {
@@ -4467,13 +4620,22 @@
 
         const rx = targetX + Math.sin(state.cannonAim.reticlePhase) * 82;
         const ry = targetY + Math.cos(state.cannonAim.reticlePhase * 1.3) * 14;
-        ctx.strokeStyle = '#ef4444';
+        const isLocked = Math.abs(rx - targetX) <= 38 && Math.abs(ry - targetY) <= 26;
+        ctx.strokeStyle = isLocked ? '#34d399' : '#ef4444';
+        ctx.lineWidth = isLocked ? 2.5 : 2;
         ctx.beginPath(); ctx.arc(rx, ry, 16, 0, Math.PI * 2); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(rx - 22, ry); ctx.lineTo(rx + 22, ry); ctx.moveTo(rx, ry - 22); ctx.lineTo(rx, ry + 22); ctx.stroke();
 
-        ctx.fillStyle = '#171f28'; ctx.fillRect(270, 464, 420, 42);
-        ctx.fillStyle = '#fef3c7'; ctx.font = 'bold 13px "Inter", "Noto Sans SC", sans-serif';
-        ctx.fillText('准星压住【蒸汽轮机舱】时按 [E] 或点击画面发射破甲弹！', 480, 490);
+        // Handcrafted riveted plaque positioned cleanly ABOVE the bottom pocket bar (y=414..452)
+        const bx = 240, by = 414, bw = 480, bh = 38;
+        ctx.fillStyle = '#151c24'; ctx.fillRect(bx, by, bw, bh);
+        ctx.fillStyle = isLocked ? '#34d399' : '#d9a441';
+        ctx.fillRect(bx, by, 4, 4); ctx.fillRect(bx + bw - 4, by, 4, 4);
+        ctx.fillRect(bx, by + bh - 4, 4, 4); ctx.fillRect(bx + bw - 4, by + bh - 4, 4, 4);
+        ctx.fillStyle = isLocked ? '#6ee7b7' : '#fef3c7';
+        ctx.font = 'bold 13px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(isLocked ? '🎯 弱点已锁定！立即按 [E] 或点击画面发射破甲弹！' : '准星压住【蒸汽轮机舱】时按 [E] 或点击画面发射破甲弹！', 480, by + 23);
       }
     }
 
@@ -4590,8 +4752,9 @@
       ctx.moveTo(p.x - 4, chy - 4); ctx.lineTo(p.x + 4, chy - 4); ctx.lineTo(p.x, chy + 1);
       ctx.closePath(); ctx.fill();
 
-      // 9) Regional Waterline Refraction over Lower Keel, Rudder & Ducted Propeller
+      // 9) Regional Waterline Refraction + Live Sailing Bow Spray, Stern Propeller Foam & Exhaust Puffs
       const wl = deckY + 114;
+      const isSailing = sb.targetMapX !== null && sb.targetMapY !== null;
       const th = REGION_THEMES[sb.regionThemeKey] || REGION_THEMES.atoll_bay;
       const subG = ctx.createLinearGradient(0, wl, 0, 540);
       subG.addColorStop(0, th.subTop);
@@ -4599,8 +4762,38 @@
       ctx.fillStyle = subG;
       ctx.fillRect(0, wl, 960, 540 - wl);
       ctx.fillStyle = th.foam;
-      for (let wx = 0; wx < 960; wx += 18) {
-        ctx.fillRect(wx, wl + Math.round(Math.sin(state.time * 3 + wx * 0.05) * 1.5), 11, 2);
+      const foamShift = isSailing ? Math.floor((state.time * 88) % 18) : 0;
+      for (let wx = -foamShift; wx < 980; wx += 18) {
+        ctx.fillRect(wx, wl + Math.round(Math.sin(state.time * (isSailing ? 5.5 : 3) + wx * 0.05) * 1.5), 11, 2);
+      }
+      if (isSailing) {
+        const bowWaterX = geo.cabinX0 + geo.cols * 128 + 118;
+        const sternWaterX = geo.x0 + 28;
+        // Bow pixel spray droplets arcing forward/upward off the prow
+        for (let i = 0; i < 9; i++) {
+          const ph = (state.time * 2.6 + i * 0.37) % 1;
+          const sx = Math.round(bowWaterX + 8 - ph * 34 + Math.sin(i * 4) * 5);
+          const sy = Math.round(wl - Math.sin(ph * Math.PI) * (14 + (i % 3) * 6));
+          ctx.fillStyle = `rgba(224, 242, 254, ${(0.85 * (1 - ph)).toFixed(2)})`;
+          ctx.fillRect(sx, sy, 4, 3);
+        }
+        // Stern ducted propeller foam wake streaming left
+        for (let i = 0; i < 14; i++) {
+          const ph = (state.time * 1.9 + i * 0.21) % 1;
+          const kx = Math.round(sternWaterX - ph * 165);
+          const ky = Math.round(wl + 6 + Math.sin(i * 3.1 + state.time * 6) * 5);
+          ctx.fillStyle = `rgba(186, 230, 253, ${(0.68 * (1 - ph)).toFixed(2)})`;
+          ctx.fillRect(kx, ky, Math.max(3, Math.round(14 * (1 - ph))), 3);
+        }
+        // Subtle pixel diesel/steam exhaust puffs rising from the distiller/engine stack
+        for (let i = 0; i < 5; i++) {
+          const ph = (state.time * 0.85 + i * 0.2) % 1;
+          const px = Math.round(geo.distX + 28 - ph * 46);
+          const py = Math.round(deckY - 12 - ph * 38);
+          const sz = Math.round(4 + ph * 6);
+          ctx.fillStyle = `rgba(203, 213, 225, ${(0.42 * (1 - ph)).toFixed(2)})`;
+          ctx.fillRect(px, py, sz, sz);
+        }
       }
     }
 
