@@ -315,6 +315,7 @@
     .text-amber-300\/75 { color: rgba(252, 211, 77, 0.75); }
     .text-amber-300\/90 { color: rgba(252, 211, 77, 0.9); }
     .text-emerald-300 { color: #6ee7b7; }
+    .text-emerald-300\/80 { color: rgba(110, 231, 183, 0.8); }
     .text-cyan-300 { color: #67e8f9; }
     .text-sky-300 { color: #7dd3fc; }
     .text-sky-200\/85 { color: rgba(186, 230, 253, 0.85); }
@@ -403,6 +404,10 @@
         </div>
 
         <div class="flex flex-col items-start gap-2 sm:gap-2.5 mb-1 sm:mb-3 max-w-[265px]">
+          <button id="btnContinueGame" type="button" class="hidden w-full plaque-modal px-5 py-2.5 rounded text-left text-xs sm:text-sm font-bold text-emerald-300 hover:brightness-110 transition flex items-center justify-between">
+            <span id="lblContinueGame">▶ 继续上次航程</span>
+            <span class="shrink-0 text-[11px] text-emerald-300/80 ml-2">存档</span>
+          </button>
           <button id="btnStartNewGame" type="button" class="w-full plaque-modal px-5 py-2.5 rounded text-left text-xs sm:text-sm font-bold text-amber-200 hover:brightness-110 transition flex items-center justify-between">
             <span>▶ 开始游戏（世界观序幕）</span>
             <span class="text-[11px] text-amber-300/75">ENTER</span>

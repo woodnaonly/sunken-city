@@ -315,6 +315,7 @@
     .text-amber-300\/75 { color: rgba(252, 211, 77, 0.75); }
     .text-amber-300\/90 { color: rgba(252, 211, 77, 0.9); }
     .text-emerald-300 { color: #6ee7b7; }
+    .text-emerald-300\/80 { color: rgba(110, 231, 183, 0.8); }
     .text-cyan-300 { color: #67e8f9; }
     .text-sky-300 { color: #7dd3fc; }
     .text-sky-200\/85 { color: rgba(186, 230, 253, 0.85); }
@@ -403,6 +404,10 @@
         </div>
 
         <div class="flex flex-col items-start gap-2 sm:gap-2.5 mb-1 sm:mb-3 max-w-[265px]">
+          <button id="btnContinueGame" type="button" class="hidden w-full plaque-modal px-5 py-2.5 rounded text-left text-xs sm:text-sm font-bold text-emerald-300 hover:brightness-110 transition flex items-center justify-between">
+            <span id="lblContinueGame">▶ 继续上次航程</span>
+            <span class="shrink-0 text-[11px] text-emerald-300/80 ml-2">存档</span>
+          </button>
           <button id="btnStartNewGame" type="button" class="w-full plaque-modal px-5 py-2.5 rounded text-left text-xs sm:text-sm font-bold text-amber-200 hover:brightness-110 transition flex items-center justify-between">
             <span>▶ 开始游戏（世界观序幕）</span>
             <span class="text-[11px] text-amber-300/75">ENTER</span>
@@ -797,7 +802,69 @@ window.V5_RPG_ASSETS = {
       bubble() { this.tone(480, 0.07, 'sine', 0.035, 760); },
       alarm() { this.tone(620, 0.15, 'sawtooth', 0.045, 360); },
       cannon() { this.tone(110, 0.36, 'sawtooth', 0.13, 32); },
-      boom() { this.tone(78, 0.48, 'sawtooth', 0.15, 24); }
+      boom() { this.tone(78, 0.48, 'sawtooth', 0.15, 24); },
+      critLoot() {
+        this.tone(587, 0.08, 'triangle', 0.06, 784);
+        setTimeout(() => this.tone(880, 0.14, 'triangle', 0.065, 1175), 75);
+      },
+      ambNode: null,
+      ambFilter: null,
+      ambGain: null,
+      ensureAmbience() {
+        if (!this.ctx || this.ambNode) return;
+        try {
+          const sr = this.ctx.sampleRate;
+          const len = sr * 2;
+          const buf = this.ctx.createBuffer(1, len, sr);
+          const data = buf.getChannelData(0);
+          let last = 0;
+          for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            last = (last + 0.035 * white) / 1.035;
+            data[i] = last * 2.4;
+          }
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          src.loop = true;
+          const flt = this.ctx.createBiquadFilter();
+          flt.type = 'lowpass';
+          flt.frequency.value = 420;
+          const g = this.ctx.createGain();
+          g.gain.value = 0.0001;
+          src.connect(flt);
+          flt.connect(g);
+          g.connect(this.ctx.destination);
+          src.start();
+          this.ambNode = src;
+          this.ambFilter = flt;
+          this.ambGain = g;
+        } catch (_) {}
+      },
+      updateAmbience(mode) {
+        if (!this.ctx) return;
+        this.ensureAmbience();
+        if (!this.ambGain || !this.ambFilter) return;
+        try {
+          const now = this.ctx.currentTime;
+          if (this.muted || mode === 'silent') {
+            this.ambGain.gain.setTargetAtTime(0.0001, now, 0.15);
+            return;
+          }
+          if (mode === 'underwater') {
+            this.ambFilter.type = 'lowpass';
+            this.ambFilter.frequency.setTargetAtTime(270, now, 0.25);
+            this.ambGain.gain.setTargetAtTime(0.024, now, 0.25);
+          } else if (mode === 'storm') {
+            this.ambFilter.type = 'bandpass';
+            this.ambFilter.frequency.setTargetAtTime(1450, now, 0.25);
+            this.ambGain.gain.setTargetAtTime(0.018, now, 0.25);
+          } else {
+            this.ambFilter.type = 'lowpass';
+            this.ambFilter.frequency.setTargetAtTime(520, now, 0.3);
+            this.ambGain.gain.setTargetAtTime(0.013, now, 0.3);
+          }
+        } catch (_) {}
+      }
     };
 
     // ============================================================================
@@ -1186,6 +1253,9 @@ window.V5_RPG_ASSETS = {
       },
 
       sleepAnim: { active: false, timer: 0, fadingTriggered: false },
+      diveHitCooldown: 0,
+      diveAlertFlash: 0,
+      fishingGame: { active: false, school: null, cursor: 0.15, dir: 1, speed: 1.42, zoneStart: 0.36, zoneWidth: 0.28, critStart: 0.46, critWidth: 0.08 },
 
       // Active Controlled Player Actor
       player: {
@@ -1697,6 +1767,137 @@ window.V5_RPG_ASSETS = {
     // ============================================================================
     // 8. TITLE SCREEN, ANIMATED PIXEL CG OVERLAY & DIALOGUE ENGINE
     // ============================================================================
+    const SAVE_STORAGE_KEY = 'waterworld_rpg_save_v12';
+    const SEGMENT_LABELS = {
+      seg1_lab: '岸上基因室',
+      seg1_dive: '深潜峡谷',
+      seg2_homeland: '环礁外海',
+      seg3_pirate: '海盗铁甲船',
+      mothership: '双人起始船'
+    };
+
+    function saveGameProgress() {
+      if (state.titleOpen || state.cgPlayer.open) return;
+      try {
+        const payload = {
+          v: 12,
+          ts: Date.now(),
+          segment: state.segment,
+          piratePlane: state.piratePlane,
+          heroId: state.heroId,
+          sanqiWearingJacket: state.sanqiWearingJacket,
+          hp: state.hp,
+          stamina: state.stamina,
+          oxygen: state.oxygen,
+          coins: state.coins,
+          dayCount: state.dayCount,
+          clockMinutes: Math.round(state.clockMinutes),
+          weatherIdx: state.weatherIdx,
+          pocket: state.pocket,
+          skiffCargoSlots: state.skiffCargoSlots,
+          skiffFishSlots: state.skiffFishSlots,
+          shipHoldSlots: state.shipHoldSlots,
+          flags: state.flags,
+          unlockedCgs: STORY_CGS.map((c) => Boolean(c.unlocked)),
+          diveCachesUsed: DIVE_CACHES.map((d) => Boolean(d.used)),
+          player: { x: Math.round(state.player.x), y: Math.round(state.player.y), face: state.player.face },
+          skiff: { aboard: state.skiff.aboard, x: Math.round(state.skiff.x), localX: Math.round(state.skiff.localX), fromMothership: state.skiff.fromMothership },
+          starterBoat: {
+            hullCols: state.starterBoat.hullCols,
+            hasPlanterBuilt: state.starterBoat.hasPlanterBuilt,
+            potPlanted: state.starterBoat.potPlanted,
+            potGrowth: Math.round(state.starterBoat.potGrowth),
+            mapX: Math.round(state.starterBoat.mapX),
+            mapY: Math.round(state.starterBoat.mapY),
+            regionThemeKey: state.starterBoat.regionThemeKey,
+            exploredPoints: state.starterBoat.exploredPoints.slice(-24)
+          }
+        };
+        window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
+      } catch (_) {}
+    }
+
+    function readSavedMeta() {
+      try {
+        const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        if (!data || !data.segment) return null;
+        return data;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function syncTitleContinueButton() {
+      const btn = document.getElementById('btnContinueGame');
+      const lbl = document.getElementById('lblContinueGame');
+      if (!btn || !lbl) return;
+      const data = readSavedMeta();
+      if (!data) {
+        btn.classList.add('hidden');
+        return;
+      }
+      const segName = SEGMENT_LABELS[data.segment] || '海上航程';
+      lbl.textContent = `▶ 继续航程 · 第${data.dayCount || 1}天 (${segName})`;
+      btn.classList.remove('hidden');
+    }
+
+    function loadSavedGameProgress() {
+      const data = readSavedMeta();
+      if (!data) return false;
+      const jumpKey = data.segment === 'seg2_homeland'
+        ? (data.skiff && data.skiff.aboard ? 'seg2_skiff' : 'seg2_atoll')
+        : (data.segment === 'seg3_pirate' && data.piratePlane === 'deck' ? 'seg3_deck' : data.segment);
+      jumpToChapter(jumpKey);
+      closeDialogue();
+
+      state.heroId = data.heroId || state.heroId;
+      state.sanqiWearingJacket = Boolean(data.sanqiWearingJacket);
+      state.hp = Math.max(20, Math.min(state.maxHp, data.hp || 100));
+      state.stamina = Math.max(10, Math.min(state.maxStamina, data.stamina || 80));
+      state.oxygen = Math.max(25, Math.min(100, data.oxygen || 95));
+      if (typeof data.coins === 'number') state.coins = data.coins;
+      state.dayCount = data.dayCount || 1;
+      state.clockMinutes = typeof data.clockMinutes === 'number' ? data.clockMinutes : state.clockMinutes;
+      state.weatherIdx = typeof data.weatherIdx === 'number' ? data.weatherIdx % WEATHERS.length : 0;
+
+      if (Array.isArray(data.pocket) && data.pocket.length === state.pocket.length) state.pocket = data.pocket;
+      if (Array.isArray(data.skiffCargoSlots) && data.skiffCargoSlots.length === state.skiffCargoSlots.length) state.skiffCargoSlots = data.skiffCargoSlots;
+      if (Array.isArray(data.skiffFishSlots) && data.skiffFishSlots.length === state.skiffFishSlots.length) state.skiffFishSlots = data.skiffFishSlots;
+      if (Array.isArray(data.shipHoldSlots) && data.shipHoldSlots.length === state.shipHoldSlots.length) state.shipHoldSlots = data.shipHoldSlots;
+      if (data.flags && typeof data.flags === 'object') Object.assign(state.flags, data.flags);
+      if (Array.isArray(data.unlockedCgs)) {
+        data.unlockedCgs.forEach((u, idx) => { if (u && STORY_CGS[idx]) STORY_CGS[idx].unlocked = true; });
+      }
+      if (Array.isArray(data.diveCachesUsed)) {
+        data.diveCachesUsed.forEach((u, idx) => { if (DIVE_CACHES[idx]) DIVE_CACHES[idx].used = Boolean(u); });
+      }
+      if (data.starterBoat && typeof data.starterBoat === 'object') {
+        Object.assign(state.starterBoat, data.starterBoat);
+      }
+      if (data.player && typeof data.player.x === 'number') {
+        state.player.x = data.player.x;
+        state.player.y = data.player.y;
+        state.player.face = data.player.face || 1;
+      }
+      if (data.skiff && state.segment === 'seg2_homeland') {
+        state.skiff.aboard = Boolean(data.skiff.aboard);
+        state.skiff.x = data.skiff.x || state.skiff.x;
+        state.skiff.localX = data.skiff.localX || state.skiff.localX;
+        state.skiff.fromMothership = Boolean(data.skiff.fromMothership);
+      }
+      renderBottomPocketBar();
+      renderTopLeftPixelHud();
+      showLootToast('continue_save', `已读取存档：第${state.dayCount}天 · ${SEGMENT_LABELS[state.segment] || ''}`);
+      return true;
+    }
+
+    function clearSavedGameProgress() {
+      try { window.localStorage.removeItem(SAVE_STORAGE_KEY); } catch (_) {}
+      syncTitleContinueButton();
+    }
+
     function openTitleScreen() {
       closeDialogue();
       closeModal();
@@ -1707,6 +1908,7 @@ window.V5_RPG_ASSETS = {
       state.titleOpen = true;
       document.getElementById('titleScreenOverlay').classList.remove('hidden');
       document.querySelectorAll('.jump-seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.jump === 'title'));
+      syncTitleContinueButton();
       renderBottomPocketBar();
       renderTopLeftPixelHud();
     }
@@ -1734,6 +1936,7 @@ window.V5_RPG_ASSETS = {
       state.cgPlayer.onDone = onDoneCallback;
       const cg = STORY_CGS[cgIdx];
       cg.unlocked = true;
+      saveGameProgress();
       state.cgPlayer.phase = (!onDoneCallback || !cg.blackText) ? 'cg_image' : 'black_text';
       document.getElementById('cgOverlay').classList.remove('hidden');
       syncCgOverlayDom();
@@ -1903,6 +2106,7 @@ window.V5_RPG_ASSETS = {
     function closeModal() {
       state.modalOpen = false;
       document.getElementById('dossierModal').classList.add('hidden');
+      saveGameProgress();
       renderBottomPocketBar();
     }
 
@@ -2169,8 +2373,15 @@ window.V5_RPG_ASSETS = {
         wrap.innerHTML = `
           <div class="flex flex-col gap-3 text-xs">
             <div class="pixel-slot rounded p-3 flex items-center justify-between">
-              <span>🔊 Web Audio 实时水花、气泡、脚步与舰炮合成音效</span>
+              <span>🔊 Web Audio 实时水花、气泡、脚步、海浪雨声与深潜声学音效</span>
               <button id="modalMuteToggle" type="button" class="pixel-pill px-3 py-1 rounded">${Sound.muted ? '已静音' : '已开启'}</button>
+            </div>
+            <div class="pixel-slot rounded p-3 flex items-center justify-between">
+              <span>💾 本地航程自动存档（保存船体扩建、三分离仓库、海图迷雾与CG进度）</span>
+              <div class="flex items-center gap-1.5">
+                <button id="modalSaveNowBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-emerald-300">立即保存</button>
+                <button id="modalResetSaveBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-amber-200">清除存档</button>
+              </div>
             </div>
             <div class="pixel-slot rounded p-3">
               <div class="text-amber-200 font-bold mb-2">⚡ 章节直达试玩（方便逐项查验本次6大深度优化）</div>
@@ -2191,6 +2402,12 @@ window.V5_RPG_ASSETS = {
           Sound.muted = !Sound.muted;
           document.getElementById('btnAudio').textContent = Sound.muted ? '🔇' : '🔊';
           renderModalContent();
+        });
+        wrap.querySelector('#modalSaveNowBtn').addEventListener('click', () => {
+          saveGameProgress(); Sound.critLoot(); showLootToast('manual_save', '已手动保存当前航程进度');
+        });
+        wrap.querySelector('#modalResetSaveBtn').addEventListener('click', () => {
+          clearSavedGameProgress(); Sound.talk(); showLootToast('reset_save', '已清除本地存档记录');
         });
         wrap.querySelectorAll('.mjump-btn').forEach((b) => {
           b.addEventListener('click', () => { closeModal(); jumpToChapter(b.dataset.mjump); });
@@ -2754,6 +2971,13 @@ window.V5_RPG_ASSETS = {
       { x: 1560, y: 682 }
     ];
 
+    const DIVE_CACHES = [
+      { id: 'dc1', x: 640,  y: 552, itemId: 'water',   name: '沉没应急淡水箱', used: false },
+      { id: 'dc2', x: 1140, y: 616, itemId: 'filter',  name: '研究所净水滤芯匣', used: false },
+      { id: 'dc3', x: 1590, y: 652, itemId: 'circuit', name: '密封防水电路舱', used: false },
+      { id: 'dc4', x: 1975, y: 684, itemId: 'chart',   name: '深海测绘海图筒', used: false }
+    ];
+
     function updateSeg1Dive(dt, dx, dy) {
       const p = state.player;
       state.nearPrompt = null;
@@ -2816,18 +3040,47 @@ window.V5_RPG_ASSETS = {
         }
       }
 
-      // Check Searchlight Cones Projected from Physical Surface Patrol Boats!
+      // v1.2.0 Sunken Bio-Lab Supply Cache Salvage along deep coral canyon shelves!
+      for (const dc of DIVE_CACHES) {
+        if (!dc.used && Math.hypot(p.x - dc.x, p.y - dc.y) < 48) {
+          state.nearPrompt = {
+            worldX: dc.x, worldY: dc.y - 44, label: `[E] 回收${dc.name}`,
+            onTrigger: () => {
+              dc.used = true;
+              addItemToSlots(state.pocket, dc.itemId, 1);
+              Sound.critLoot();
+              renderBottomPocketBar();
+              for (let bi = 0; bi < 10; bi++) {
+                state.diveParticles.push({
+                  x: dc.x + (Math.random() - 0.5) * 20, y: dc.y - 8,
+                  vx: (Math.random() - 0.5) * 35, vy: -45 - Math.random() * 40, r: 2.5, alpha: 1.0, isBubble: true
+                });
+              }
+              saveGameProgress();
+              showLootToast(dc.itemId, '+1 (深潜海底打捞)');
+            }
+          };
+          break;
+        }
+      }
+
+      if (state.diveHitCooldown > 0) state.diveHitCooldown = Math.max(0, state.diveHitCooldown - dt);
+      if (state.diveAlertFlash > 0) state.diveAlertFlash = Math.max(0, state.diveAlertFlash - dt * 1.9);
       PATROL_BOATS.forEach((pb) => {
         const bx = pb.baseX + Math.sin(state.time * pb.spd + pb.phase) * pb.amp;
         const lensX = bx - 54;
-        const lensY = 104;
+        const lensY = 125;
         const angle = Math.sin(state.time * 1.45 + pb.phase) * 0.36;
-        if (p.y > lensY && p.y < 590) {
+        if (p.y > lensY && p.y < 605) {
           const dyBeam = p.y - lensY;
           const beamCenterAtY = lensX + Math.tan(angle) * dyBeam;
           const halfWidth = 14 + dyBeam * 0.14;
-          if (Math.abs(p.x - beamCenterAtY) < halfWidth) {
-            state.hp = Math.max(35, state.hp - Math.round(14 * dt));
+          if (Math.abs(p.x - beamCenterAtY) < halfWidth && state.diveHitCooldown <= 0) {
+            state.diveHitCooldown = 0.72;
+            state.diveAlertFlash = 1.0;
+            state.screenShake = 5.0;
+            state.hp = Math.max(35, state.hp - 8);
+            Sound.alarm();
           }
         }
       });
@@ -2893,6 +3146,12 @@ window.V5_RPG_ASSETS = {
         p.y = SEA_MAIN_Y - 45;
         if (p.mode === 'fish') {
           p.moving = false;
+          if (state.fishingGame.active) {
+            const fg = state.fishingGame;
+            fg.cursor += fg.dir * fg.speed * dt;
+            if (fg.cursor >= 0.96) { fg.cursor = 0.96; fg.dir = -1; }
+            else if (fg.cursor <= 0.04) { fg.cursor = 0.04; fg.dir = 1; }
+          }
         } else if (sk.steering) {
           closeSpatialContainer();
           p.moving = false;
@@ -2982,21 +3241,13 @@ window.V5_RPG_ASSETS = {
                   startDialogue([{ speaker: '小汐', bust: 1, text: '体力见底啦，先吃口干粮。' }]);
                   return;
                 }
-                state.stamina -= 8;
                 p.mode = 'fish';
-                Sound.talk();
-                setTimeout(() => {
-                  p.mode = 'ground';
-                  nearFishSchool.used = true;
-                  if (!addItemToSlots(state.skiffFishSlots, nearFishSchool.itemId, 1)) {
-                    addItemToSlots(state.pocket, nearFishSchool.itemId, 1);
-                  }
-                  state.flags.seg2FishedCount++;
-                  Sound.loot();
-                  renderBottomPocketBar();
-                  if (state.activeSpatialContainer === 'skiff_bucket') renderSpatialContainerDom();
-                  showLootToast(nearFishSchool.itemId, '+1 (放入小船活鱼铁桶)');
-                }, 820);
+                state.fishingGame.active = true;
+                state.fishingGame.school = nearFishSchool;
+                state.fishingGame.cursor = 0.12;
+                state.fishingGame.dir = 1;
+                state.fishingGame.speed = nearFishSchool.itemId === 'snapper' ? 1.56 : 1.32;
+                Sound.splash();
               }
             };
           } else if (Math.abs(sk.localX - (-62)) <= 26) {
@@ -4168,6 +4419,25 @@ window.V5_RPG_ASSETS = {
         });
       }
 
+      // 4B) SUNKEN WATERPROOF SUPPLY PODS ON CORAL LEDGES (v1.2.0)
+      DIVE_CACHES.forEach((dc) => {
+        if (dc.used) return;
+        const sx = Math.round(dc.x - cx), sy = Math.round(dc.y - cy);
+        if (sx < -60 || sx > 1020) return;
+        const pulse = 0.45 + Math.sin(state.time * 4.5 + dc.x) * 0.25;
+        const hg = ctx.createRadialGradient(sx, sy - 10, 2, sx, sy - 10, 28);
+        hg.addColorStop(0, `rgba(251, 191, 36, ${pulse})`);
+        hg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = hg;
+        ctx.fillRect(sx - 28, sy - 38, 56, 56);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(sx - 14, sy - 18, 28, 18);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(sx - 14, sy - 12, 28, 4);
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(sx - 3, sy - 16, 6, 3);
+      });
+
       // 5) AUTHENTIC BIOLUMINESCENT GIANT CLAM & TUBE-CORAL OXYGEN BUBBLE VENTS!
       CLAM_VENTS.forEach((v) => {
         const vx = Math.round(v.x - cx), vy = Math.round(v.y - cy);
@@ -4293,7 +4563,38 @@ window.V5_RPG_ASSETS = {
       const deckFootY = skTop + 91;
       if (sk.aboard) {
         if (p.mode === 'fish' && IMAGES.specialPoses) {
-          ctx.drawImage(IMAGES.specialPoses, 2 * 96, 0, 96, 96, Math.round(p.x - state.cameraX - 48), deckFootY - 90, 96, 96);
+          const fx = Math.round(p.x - state.cameraX);
+          ctx.drawImage(IMAGES.specialPoses, 2 * 96, 0, 96, 96, fx - 48, deckFootY - 90, 96, 96);
+          const tipX = fx + 44, tipY = deckFootY - 62;
+          const lineEndX = tipX + 46 + Math.sin(state.time * 9) * 4;
+          const lineEndY = SEA_MAIN_Y + 34;
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.quadraticCurveTo(tipX + 28, tipY + 42, lineEndX, lineEndY); ctx.stroke();
+
+          if (state.fishingGame.active) {
+            const fg = state.fishingGame;
+            const bw = 132, bh = 16;
+            const bx = Math.max(12, Math.min(948 - bw, fx - Math.floor(bw / 2)));
+            const by = deckFootY - 122;
+            ctx.fillStyle = '#0f1722';
+            ctx.fillRect(bx - 3, by - 17, bw + 6, bh + 21);
+            ctx.fillStyle = '#d9a441';
+            ctx.fillRect(bx - 3, by - 17, 3, 3); ctx.fillRect(bx + bw, by - 17, 3, 3);
+            ctx.fillStyle = '#fde68a';
+            ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('🎯 鱼标进绿/金区按 [E] 收竿', bx + bw / 2, by - 5);
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(bx, by, bw, bh);
+            ctx.fillStyle = '#10b981';
+            ctx.fillRect(bx + Math.round(fg.zoneStart * bw), by + 2, Math.round(fg.zoneWidth * bw), bh - 4);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(bx + Math.round(fg.critStart * bw), by + 1, Math.round(fg.critWidth * bw), bh - 2);
+            const cxNeedle = bx + Math.round(fg.cursor * bw);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(cxNeedle - 2, by - 2, 4, bh + 4);
+          }
         } else {
           let f = 8;
           if (p.actionTimer > 0) f = p.actionFrame;
@@ -4891,8 +5192,51 @@ window.V5_RPG_ASSETS = {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.13)';
         ctx.fillRect(0, 180, 960, 240);
       }
-      if (w.night > 0 && !state.cannonAim.active && !isUnderwater && !isIndoorBrig) {
-        ctx.fillStyle = `rgba(6, 12, 24, ${w.night * 0.50})`;
+      const hour = (state.clockMinutes % 1440) / 60;
+      let clockDark = 0;
+      if (hour >= 20.5 || hour < 4.8) clockDark = 0.68;
+      else if (hour >= 18.0) clockDark = ((hour - 18.0) / 2.5) * 0.68;
+      else if (hour < 6.8) clockDark = ((6.8 - hour) / 2.0) * 0.68;
+      const totalDark = Math.max(w.night, clockDark);
+
+      const ambMode = (state.titleOpen || state.cgPlayer.open)
+        ? 'silent'
+        : (isUnderwater ? 'underwater' : (rainCount >= 30 ? 'storm' : 'ocean'));
+      Sound.updateAmbience(ambMode);
+
+      if (totalDark > 0.05 && !state.cannonAim.active && !isUnderwater && !isIndoorBrig) {
+        ctx.fillStyle = `rgba(6, 13, 26, ${(totalDark * 0.48).toFixed(3)})`;
+        ctx.fillRect(0, 0, 960, 540);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const glowAlpha = Math.min(0.55, totalDark * 0.58);
+        const drawWarmHalo = (gx, gy, r) => {
+          if (gx < -r || gx > 960 + r) return;
+          const rg = ctx.createRadialGradient(gx, gy, 3, gx, gy, r);
+          rg.addColorStop(0, `rgba(253, 224, 138, ${glowAlpha})`);
+          rg.addColorStop(0.45, `rgba(245, 158, 11, ${glowAlpha * 0.42})`);
+          rg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          ctx.fillStyle = rg;
+          ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
+        };
+        if (state.segment === 'mothership') {
+          const geo = getStarterBoatGeometry();
+          const bob = Math.round(Math.sin(state.time * 1.9) * 2);
+          drawWarmHalo(geo.distX + 45, geo.lowerFloorY - 38 + bob, 68);
+          for (let col = 0; col < geo.cols; col++) {
+            if (col % 2 === 1) drawWarmHalo(geo.cabinX0 + col * 128 + 64, geo.upperDeckY + 62 + bob, 52);
+          }
+          drawWarmHalo(geo.helmX - 4, geo.upperDeckY - 34 + bob, 42);
+        } else if (state.segment === 'seg2_homeland') {
+          drawWarmHalo(Math.round(state.skiff.x - 180 - state.cameraX), SEA_MAIN_Y - 122, 46);
+          [2148, 2530, 2970, 2410, 2860].forEach((lx) => drawWarmHalo(Math.round(lx - state.cameraX), ATOLL_T1_Y - 62, 72));
+        }
+        ctx.restore();
+      }
+
+      if (isUnderwater && state.diveAlertFlash > 0.02) {
+        ctx.fillStyle = `rgba(239, 68, 68, ${(state.diveAlertFlash * 0.28).toFixed(3)})`;
         ctx.fillRect(0, 0, 960, 540);
       }
 
@@ -4906,11 +5250,46 @@ window.V5_RPG_ASSETS = {
     // ============================================================================
     // 13. INPUT & EVENT WIRING
     // ============================================================================
+    function resolveFishingReelStrike() {
+      const fg = state.fishingGame;
+      if (!fg.active) return;
+      fg.active = false;
+      state.player.mode = 'ground';
+      const school = fg.school;
+      fg.school = null;
+      if (!school) return;
+
+      const c = fg.cursor;
+      const inCrit = c >= fg.critStart && c <= (fg.critStart + fg.critWidth);
+      const inSweet = c >= fg.zoneStart && c <= (fg.zoneStart + fg.zoneWidth);
+
+      if (inCrit || inSweet) {
+        state.stamina = Math.max(0, state.stamina - 8);
+        school.used = true;
+        const qty = inCrit ? 2 : 1;
+        const catchId = (inCrit && school.itemId === 'bass') ? 'snapper' : school.itemId;
+        if (!addItemToSlots(state.skiffFishSlots, catchId, qty)) {
+          addItemToSlots(state.pocket, catchId, qty);
+        }
+        state.flags.seg2FishedCount++;
+        if (inCrit) Sound.critLoot(); else Sound.loot();
+        renderBottomPocketBar();
+        if (state.activeSpatialContainer === 'skiff_bucket') renderSpatialContainerDom();
+        saveGameProgress();
+        showLootToast(catchId, inCrit ? `+${qty} 暴击满竿！(存入活鱼桶)` : `+1 (放入小船活鱼铁桶)`);
+      } else {
+        state.stamina = Math.max(0, state.stamina - 3);
+        Sound.splash();
+        showLootToast('fish_miss', '收竿偏早/偏晚，鱼脱钩了（可再甩竿）');
+      }
+    }
+
     function handlePrimaryInteract() {
       Sound.unlock();
       if (state.titleOpen) { startPrologueSequence(); return; }
       if (state.cgPlayer.open) { advanceCgOverlay(); return; }
       if (state.modalOpen || state.sleepAnim.active) return;
+      if (state.fishingGame.active) { resolveFishingReelStrike(); return; }
       if (state.cannonAim.active) { fireNavalCannonAtTarget(); return; }
       if (state.dialogue.open) { advanceDialogue(); return; }
       if (state.nearPrompt && typeof state.nearPrompt.onTrigger === 'function') {
@@ -4941,6 +5320,15 @@ window.V5_RPG_ASSETS = {
       bindHold('btnUp', 'up');
       bindHold('btnDown', 'down');
 
+      const btnCont = document.getElementById('btnContinueGame');
+      if (btnCont) {
+        btnCont.addEventListener('click', () => {
+          Sound.unlock(); Sound.critLoot();
+          state.titleOpen = false;
+          document.getElementById('titleScreenOverlay').classList.add('hidden');
+          if (!loadSavedGameProgress()) startPrologueSequence();
+        });
+      }
       document.getElementById('btnStartNewGame').addEventListener('click', () => {
         Sound.unlock(); Sound.loot(); startPrologueSequence();
       });
@@ -5037,6 +5425,7 @@ window.V5_RPG_ASSETS = {
 
       canvas.addEventListener('click', (e) => {
         Sound.unlock();
+        if (state.fishingGame.active) { resolveFishingReelStrike(); return; }
         if (state.cannonAim.active) { fireNavalCannonAtTarget(); return; }
         const rect = canvas.getBoundingClientRect();
         const cx = ((e.clientX - rect.left) / rect.width) * 960;
@@ -5110,6 +5499,11 @@ window.V5_RPG_ASSETS = {
 
     // Android WebView hardware Back navigation hook & automated test API
     window.__handleAndroidBack = function () {
+      if (state.fishingGame && state.fishingGame.active) {
+        state.fishingGame.active = false;
+        state.player.mode = 'ground';
+        return 'FISHING_CLOSED';
+      }
       if (state.activeSpatialContainer) {
         closeSpatialContainer();
         return 'MODAL_CLOSED';
@@ -5145,6 +5539,11 @@ window.V5_RPG_ASSETS = {
       switchStarterBoatHero,
       openModal,
       closeModal,
+      saveGameProgress,
+      loadSavedGameProgress,
+      clearSavedGameProgress,
+      resolveFishingReelStrike,
+      DIVE_CACHES,
       STORY_CGS,
       SEA_MAP_LANDMARKS
     };
