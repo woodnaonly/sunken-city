@@ -1549,7 +1549,7 @@ window.V5_RPG_ASSETS = {
               if (slot.qty <= 0) state.pocket[idx] = null;
               state.stamina = Math.min(state.maxStamina, state.stamina + item.stamina);
               Sound.loot();
-              showLootToast(item.id, `已食用 +${item.stamina}体力`);
+              showLootToast(item.id, `${(item.id === 'water' || item.id === 'soup') ? '已饮用' : '已食用'} +${item.stamina}体力`);
               renderBottomPocketBar();
             } else {
               showLootToast(item.id, `随身携带 x${slot.qty}`);
@@ -1757,7 +1757,8 @@ window.V5_RPG_ASSETS = {
           hudCtx.fillText(`${heroLabel} · 双人船(${sb.hullCols}舱瓦)`, 84, 21);
           hudCtx.fillStyle = sb.targetMapX !== null ? '#7dd3fc' : '#fde68a';
           hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
-          hudCtx.fillText(sb.targetMapX !== null ? `🧭 航行→${sb.targetLabel}` : `体力 ${Math.round(state.stamina)} · 🪙${state.credits}`, 84, 66);
+          const sailNm = sb.targetMapX !== null ? Math.max(1, Math.round(Math.hypot(sb.targetMapX - sb.mapX, sb.targetMapY - sb.mapY) / 10)) : 0;
+          hudCtx.fillText(sb.targetMapX !== null ? `🧭 航行→${sb.targetLabel} (${sailNm}海里)` : `体力 ${Math.round(state.stamina)} · 🪙${state.credits}`, 84, 66);
         } else {
           const waterCnt = countItemInSlots(state.pocket, 'water');
           hudCtx.fillText(`${heroLabel}  HP ${state.hp}`, 84, 21);
@@ -5324,6 +5325,22 @@ window.V5_RPG_ASSETS = {
       }
       if (IMAGES.propDistiller) {
         ctx.drawImage(IMAGES.propDistiller, Math.round(3680 - state.cameraX), ATOLL_T3_Y - 96, 72, 96);
+        if (state.flags.lastAtollWaterDay !== state.dayCount) {
+          const dx = Math.round(3716 - state.cameraX);
+          const bob = Math.round(Math.sin(state.time * 4.2) * 3);
+          const dg = ctx.createRadialGradient(dx, ATOLL_T3_Y - 102 + bob, 2, dx, ATOLL_T3_Y - 102 + bob, 20);
+          dg.addColorStop(0, 'rgba(56, 189, 248, 0.55)');
+          dg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+          ctx.fillStyle = dg;
+          ctx.fillRect(dx - 20, ATOLL_T3_Y - 122 + bob, 40, 40);
+          // Crisp pixel water droplet signifier
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(dx - 1, ATOLL_T3_Y - 109 + bob, 2, 3);
+          ctx.fillRect(dx - 3, ATOLL_T3_Y - 106 + bob, 6, 5);
+          ctx.fillRect(dx - 2, ATOLL_T3_Y - 101 + bob, 4, 2);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(dx - 1, ATOLL_T3_Y - 105 + bob, 2, 2);
+        }
       }
       if (IMAGES.atollPlanters) {
         ctx.drawImage(IMAGES.atollPlanters, Math.round(3940 - state.cameraX), ATOLL_T3_Y - IMAGES.atollPlanters.height);
@@ -5689,26 +5706,38 @@ window.V5_RPG_ASSETS = {
       ctx.fillStyle = subG;
       ctx.fillRect(0, wl, 960, 540 - wl);
 
-      if (!state.cannonAim.active && !state.flags.enemyPirateBurning) {
+      if (!state.cannonAim.active) {
         const px = 312, py = 54, pw = 336, ph = 34;
         ctx.fillStyle = 'rgba(17, 24, 33, 0.90)';
         ctx.fillRect(px, py, pw, ph);
-        ctx.fillStyle = '#b48a3e';
+        ctx.fillStyle = state.flags.enemyPirateBurning ? '#34d399' : '#b48a3e';
         ctx.fillRect(px, py, 3, 3); ctx.fillRect(px + pw - 3, py, 3, 3);
         ctx.fillRect(px, py + ph - 3, 3, 3); ctx.fillRect(px + pw - 3, py + ph - 3, 3, 3);
-        ctx.fillStyle = '#f59e0b';
+        ctx.fillStyle = state.flags.enemyPirateBurning ? '#10b981' : '#f59e0b';
         ctx.fillRect(px + 8, py + 11, 8, 12);
-        ctx.fillStyle = '#ef4444';
+        ctx.fillStyle = state.flags.enemyPirateBurning ? '#a7f3d0' : '#ef4444';
         ctx.fillRect(px + 10, py + 13, 4, 8);
         ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#fde68a';
-        ctx.fillText('敌方护卫舰 · 轮机舱完整', px + 22, py + 15);
-        ctx.fillStyle = state.flags.carryingCannonShell ? '#6ee7b7' : '#cbd5e1';
-        ctx.fillText(
-          state.flags.carryingCannonShell ? '炮弹已抱起：左行至船首主炮按 [E] 上膛开火！' : '步骤 1/2：右行至黄铜弹药架按 [E] 抱取破甲弹',
-          px + 22, py + 29
-        );
+        if (!state.flags.enemyPirateBurning) {
+          ctx.fillStyle = '#fde68a';
+          ctx.fillText('敌方护卫舰 · 轮机舱完整', px + 22, py + 15);
+          ctx.fillStyle = state.flags.carryingCannonShell ? '#6ee7b7' : '#cbd5e1';
+          ctx.fillText(
+            state.flags.carryingCannonShell ? '炮弹已抱起：左行至船首主炮按 [E] 上膛开火！' : '步骤 1/2：右行至黄铜弹药架按 [E] 抱取破甲弹',
+            px + 22, py + 29
+          );
+        } else if (!state.flags.freedSanqiFromBrig) {
+          ctx.fillStyle = '#6ee7b7';
+          ctx.fillText('敌舰已起火瘫痪！海盗甲板陷入混乱', px + 22, py + 15);
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillText('快从舱梯下底舱撬锁救出三七，再汇合夺船！', px + 22, py + 29);
+        } else {
+          ctx.fillStyle = '#6ee7b7';
+          ctx.fillText('三七已安全归队！撤离时机已到', px + 22, py + 15);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText('右行至船尾吊艇按 [E] 挥刀割缆，夺下双人工作船！', px + 22, py + 29);
+        }
       }
 
       if (state.cannonAim.active) {
@@ -5785,6 +5814,30 @@ window.V5_RPG_ASSETS = {
       if (IMAGES.propOpenHelm) ctx.drawImage(IMAGES.propOpenHelm, geo.helmX - 18, deckY - IMAGES.propOpenHelm.height);
       if (sb.hasPlanterBuilt && IMAGES.atollPlanters) {
         ctx.drawImage(IMAGES.atollPlanters, 0, 0, 82, IMAGES.atollPlanters.height, geo.planterX, deckY - 38, 60, 38);
+        if (sb.potPlanted) {
+          const pct = Math.max(0, Math.min(100, sb.potGrowth || 0));
+          const sway = Math.round(Math.sin(state.time * 3.2) * 1.5);
+          // 3-stage pixel sprouts growing from steel planter box
+          const h = pct >= 100 ? 15 : (pct >= 40 ? 10 : 5);
+          [14, 29, 44].forEach((ox, idx) => {
+            const sx = geo.planterX + ox;
+            const sy = deckY - 36;
+            ctx.fillStyle = pct >= 100 ? '#4ade80' : '#22c55e';
+            ctx.fillRect(sx, sy - h, 2, h);
+            ctx.fillRect(sx - 3 + sway, sy - h + 2, 3, 2);
+            ctx.fillRect(sx + 2 + sway, sy - Math.max(3, h - 3), 3, 2);
+            if (pct >= 100) {
+              ctx.fillStyle = '#fde047';
+              ctx.fillRect(sx - 1 + sway, sy - h - 2, 4, 2);
+            }
+          });
+          // Compact riveted growth bar (or golden ready sparkle)
+          const bx = geo.planterX + 8, by = deckY - 56;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.fillRect(bx, by, 44, 6);
+          ctx.fillStyle = pct >= 100 ? '#facc15' : '#34d399';
+          ctx.fillRect(bx + 1, by + 1, Math.round(42 * (pct / 100)), 4);
+        }
       } else {
         // Subtle dashed steel deck mount pad showing where a planter pot can be built
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
