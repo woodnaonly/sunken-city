@@ -1279,8 +1279,9 @@ window.V5_RPG_ASSETS = {
 
       // 1-2A 5-Layer Ocean & Skiff
       skiff: {
-        x: 680, steering: false, localX: -45, aboard: true, fromMothership: false
+        x: 680, vx: 0, steering: false, localX: -45, aboard: true, fromMothership: false
       },
+      skiffSplashes: [], // [{x, y, vx, vy, t, maxT, r}]
       oceanBgShips: [
         { kind: 'oceanBgMerch',    x: 340,  spd: 16, dir: 1,  scale: 0.78 },
         { kind: 'oceanBgDerelict', x: 1080, spd: 0,  dir: 1,  scale: 0.82 },
@@ -2631,6 +2632,8 @@ window.V5_RPG_ASSETS = {
     }
 
     function jumpToChapter(key) {
+      const lt = document.getElementById('lootToast');
+      if (lt) lt.classList.add('hidden');
       closeDialogue();
       closeModal();
       closeSpatialContainer();
@@ -2888,6 +2891,13 @@ window.V5_RPG_ASSETS = {
         else if (v.kind === 'spark') v.vy += 180 * dt;
         else { v.vx *= 0.94; v.vy -= 10 * dt; }
         return v.t < v.maxT;
+      });
+      state.skiffSplashes = state.skiffSplashes.filter((sp) => {
+        sp.t += dt;
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.vy += 260 * dt;
+        return sp.t < sp.maxT;
       });
       state.explosions.forEach((ex) => { ex.t += dt; });
       state.explosions = state.explosions.filter((ex) => ex.t < ex.maxT);
@@ -3246,6 +3256,7 @@ window.V5_RPG_ASSETS = {
         p.y = SEA_MAIN_Y - 45;
         if (p.mode === 'fish') {
           p.moving = false;
+          p.x = sk.x + sk.localX;
           if (state.fishingGame.active) {
             const fg = state.fishingGame;
             fg.cursor += fg.dir * fg.speed * dt;
@@ -3258,9 +3269,12 @@ window.V5_RPG_ASSETS = {
           sk.localX = -132;
           if (dx !== 0) {
             p.face = dx > 0 ? 1 : -1;
+            const prevX = sk.x;
             sk.x = Math.max(250, Math.min(1878, sk.x + dx * 158 * dt));
+            sk.vx = (sk.x - prevX) / Math.max(0.001, dt);
           } else {
             p.face = 1;
+            sk.vx = 0;
           }
           p.x = sk.x + sk.localX;
 
@@ -3289,6 +3303,7 @@ window.V5_RPG_ASSETS = {
             }
           };
         } else {
+          sk.vx = 0;
           p.moving = dx !== 0;
           if (dx !== 0) {
             p.face = dx > 0 ? 1 : -1;
@@ -3325,6 +3340,17 @@ window.V5_RPG_ASSETS = {
                 state.stamina -= 10;
                 underLoot.used = true;
                 p.actionTimer = 0.55; p.actionFrame = 14;
+                Sound.splash();
+                for (let si = 0; si < 12; si++) {
+                  state.skiffSplashes.push({
+                    x: underLoot.x + (Math.random() - 0.5) * 26,
+                    y: SEA_LOWER_Y - 6,
+                    vx: (Math.random() - 0.5) * 95,
+                    vy: -75 - Math.random() * 75,
+                    t: 0, maxT: 0.46 + Math.random() * 0.2,
+                    r: 2 + Math.floor(Math.random() * 3)
+                  });
+                }
                 if (!addItemToSlots(state.skiffCargoSlots, underLoot.itemId, 1)) {
                   addItemToSlots(state.pocket, underLoot.itemId, 1);
                 }
@@ -4030,7 +4056,10 @@ window.V5_RPG_ASSETS = {
         pt.moving = false;
         pt.wait -= dt;
         if (pt.wait <= 0) {
-          const pick = aiStations[Math.floor(Math.random() * aiStations.length)];
+          const pDeck = Math.abs(p.y - geo.upperDeckY) < 18 ? 0 : 1;
+          const spaced = aiStations.filter((st) => st.deck !== pDeck || Math.abs(st.x - p.x) > 58);
+          const pool = spaced.length > 0 ? spaced : aiStations;
+          const pick = pool[Math.floor(Math.random() * pool.length)];
           pt.targetDeck = pick.deck;
           pt.targetX = Math.max(minCabinX, Math.min(maxCabinX, pick.x));
           pt.nextTask = pick.task;
@@ -4467,15 +4496,85 @@ window.V5_RPG_ASSETS = {
       if (IMAGES.bgOnshoreLab) {
         ctx.drawImage(IMAGES.bgOnshoreLab, Math.round(-state.cameraX), LAB_1F_Y - 486, 1122, 490);
       }
-      // Vertical Concrete Partition Pillar sealing the Indoor/Outdoor Doorway Threshold at x = 1112
-      ctx.fillStyle = '#26303c';
-      ctx.fillRect(Math.round(1112 - state.cameraX), 0, 18, LAB_1F_Y - 148);
-      ctx.fillStyle = '#151c24';
-      ctx.fillRect(Math.round(1128 - state.cameraX), 0, 3, LAB_1F_Y - 148);
 
-      // Seamless Exterior Concrete Bunker Blast-Door Facade bridging Lab Right Edge onto the Cliff (x = 1035 .. 1315)!
+      // Stepped 0° Brutalist Reinforced-Concrete Exterior Superstructure bridging Indoor Wall (490px) -> Airlock Bunker (168px)!
+      {
+        const wx0 = Math.round(1110 - state.cameraX);
+        if (wx0 > -320 && wx0 < 1020) {
+          // Upper mechanical concrete tower block (x = 1110..1242, y = 34..LAB_1F_Y-160)
+          ctx.fillStyle = '#242f3b';
+          ctx.fillRect(wx0, 34, 132, LAB_1F_Y - 190);
+          // Stepped mid-tier storm buttress wing (x = 1242..1314, y = 148..LAB_1F_Y-160)
+          ctx.fillStyle = '#1e2833';
+          ctx.fillRect(wx0 + 132, 148, 72, LAB_1F_Y - 304);
+          // Crisp lit concrete bevels & expansion joints
+          ctx.fillStyle = '#3d4d5e';
+          ctx.fillRect(wx0, 34, 134, 5);
+          ctx.fillRect(wx0 + 130, 34, 4, 118);
+          ctx.fillRect(wx0 + 132, 148, 74, 4);
+          ctx.fillRect(wx0 + 202, 148, 4, LAB_1F_Y - 304);
+          // Industrial louvered storm exhaust grille + hazard stripe band
+          ctx.fillStyle = '#111821';
+          ctx.fillRect(wx0 + 26, 68, 78, 56);
+          ctx.fillStyle = '#2d3a48';
+          for (let ly = 74; ly < 120; ly += 8) ctx.fillRect(wx0 + 30, ly, 70, 3);
+          // Hazard yellow/black chevron band along exterior concrete lintel
+          ctx.fillStyle = '#ca8a04';
+          ctx.fillRect(wx0 + 18, 214, 174, 8);
+          ctx.fillStyle = '#111821';
+          for (let hx = wx0 + 22; hx < wx0 + 188; hx += 16) ctx.fillRect(hx, 214, 7, 8);
+          // Vertical concrete partition pilaster at x = 1110
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(wx0, 0, 16, LAB_1F_Y - 152);
+          ctx.fillStyle = '#0f161e';
+          ctx.fillRect(wx0 + 16, 0, 3, LAB_1F_Y - 152);
+          // Blinking red coastal storm beacon on roof eave + downward bulkhead security floodlight
+          const blink = 0.45 + 0.5 * Math.sin(state.time * 5.2);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(wx0 + 124, 24, 8, 10);
+          const rg = ctx.createRadialGradient(wx0 + 128, 28, 2, wx0 + 128, 28, 34);
+          rg.addColorStop(0, `rgba(248, 113, 113, ${(0.65 * blink).toFixed(2)})`);
+          rg.addColorStop(1, 'rgba(248, 113, 113, 0)');
+          ctx.fillStyle = rg;
+          ctx.fillRect(wx0 + 94, -6, 68, 68);
+          // Exterior wall floodlight cone illuminating the airlock roof & cliff rain
+          const lg = ctx.createLinearGradient(wx0 + 168, 176, wx0 + 210, LAB_1F_Y);
+          lg.addColorStop(0, 'rgba(253, 224, 71, 0.28)');
+          lg.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = lg;
+          ctx.beginPath();
+          ctx.moveTo(wx0 + 164, 176); ctx.lineTo(wx0 + 174, 176);
+          ctx.lineTo(wx0 + 265, LAB_1F_Y); ctx.lineTo(wx0 + 125, LAB_1F_Y);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(wx0 + 165, 172, 9, 5);
+        }
+      }
+
+      // Seamless Exterior Concrete Bunker Blast-Door Facade bridging Lab Right Edge onto the Cliff (x = 1038 .. 1334)!
       if (IMAGES.labBunkerExt) {
         ctx.drawImage(IMAGES.labBunkerExt, Math.round(1038 - state.cameraX), LAB_1F_Y - 166, 296, 168);
+      }
+
+      // Cliff-Edge Rusted Steel Bollard, Broken Guard Post & Wind-Whipped Sea Spray at Jump Point (x = 1442..1470)
+      {
+        const jx = Math.round(1446 - state.cameraX);
+        if (jx > -60 && jx < 1000) {
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(jx, LAB_1F_Y - 26, 6, 26);
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(jx, LAB_1F_Y - 24, 6, 5);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(jx + 1, LAB_1F_Y - 29, 4, 3);
+          // Rising cliff-face storm spray droplets
+          for (let si = 0; si < 6; si++) {
+            const ph = (state.time * 1.8 + si * 0.19) % 1;
+            const sy = Math.round(502 - ph * 64);
+            const sx = Math.round(jx + 22 - ph * 18 + Math.sin(si * 3) * 6);
+            ctx.fillStyle = `rgba(224, 242, 254, ${(0.62 * (1 - ph)).toFixed(2)})`;
+            ctx.fillRect(sx, sy, 3, 3);
+          }
+        }
       }
 
       // 2F Steel Maintenance Catwalk (x = 176 .. 884) + BOTH Left (432) & Right (856) Vertical Iron Ladders!
@@ -4675,23 +4774,63 @@ window.V5_RPG_ASSETS = {
         });
       }
 
-      // 4B) SUNKEN WATERPROOF SUPPLY PODS ON CORAL LEDGES (v1.2.0)
+      // 4A) Swaying Underwater Seaweed / Kelp Fronds & Bioluminescent Plankton Motes
+      [295, 520, 790, 1085, 1370, 1660, 1940].forEach((kx, ki) => {
+        const sx = Math.round(kx - cx);
+        const baseY = Math.round((562 + (ki % 4) * 32) - cy);
+        if (sx < -40 || sx > 990) return;
+        for (let seg = 0; seg < 7; seg++) {
+          const sway = Math.round(Math.sin(state.time * 2.3 + ki + seg * 0.45) * (seg * 1.4));
+          ctx.fillStyle = seg % 2 === 0 ? '#0f766e' : '#14b8a6';
+          ctx.fillRect(sx + sway, baseY - seg * 9, 5, 10);
+          if (seg === 6) {
+            ctx.fillStyle = 'rgba(94, 234, 212, 0.75)';
+            ctx.fillRect(sx + sway + 1, baseY - seg * 9 - 2, 3, 3);
+          }
+        }
+      });
+      for (let mi = 0; mi < 18; mi++) {
+        const mx = Math.round(((mi * 157 - cx * 0.55 + Math.sin(state.time + mi) * 16) % 980 + 980) % 980);
+        const my = Math.round(135 + ((mi * 83 + state.time * 8) % 375));
+        ctx.fillStyle = mi % 3 === 0 ? 'rgba(103, 232, 249, 0.48)' : 'rgba(186, 230, 253, 0.28)';
+        ctx.fillRect(mx, my, 2, 2);
+      }
+
+      // 4B) SUNKEN RIVETED WATERPROOF SUPPLY CAPSULES ON CORAL LEDGES (Pure 0° Pixel Capsule + Blinking Beacon)
       DIVE_CACHES.forEach((dc) => {
         if (dc.used) return;
         const sx = Math.round(dc.x - cx), sy = Math.round(dc.y - cy);
         if (sx < -60 || sx > 1020) return;
-        const pulse = 0.45 + Math.sin(state.time * 4.5 + dc.x) * 0.25;
-        const hg = ctx.createRadialGradient(sx, sy - 10, 2, sx, sy - 10, 28);
-        hg.addColorStop(0, `rgba(251, 191, 36, ${pulse})`);
+        const pulse = 0.45 + Math.sin(state.time * 4.8 + dc.x) * 0.3;
+        const hg = ctx.createRadialGradient(sx, sy - 12, 2, sx, sy - 12, 34);
+        hg.addColorStop(0, `rgba(251, 191, 36, ${pulse.toFixed(2)})`);
         hg.addColorStop(1, 'rgba(251, 191, 36, 0)');
         ctx.fillStyle = hg;
-        ctx.fillRect(sx - 28, sy - 38, 56, 56);
+        ctx.fillRect(sx - 34, sy - 46, 68, 68);
+        // Dark 1px pixel silhouette outline & steel capsule body
+        ctx.fillStyle = '#09111a';
+        ctx.fillRect(sx - 18, sy - 23, 36, 23);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(sx - 16, sy - 21, 32, 19);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(sx - 15, sy - 21, 30, 3);
+        // End-cap steel ribs
         ctx.fillStyle = '#1e293b';
-        ctx.fillRect(sx - 14, sy - 18, 28, 18);
-        ctx.fillStyle = '#d97706';
-        ctx.fillRect(sx - 14, sy - 12, 28, 4);
-        ctx.fillStyle = '#fde68a';
-        ctx.fillRect(sx - 3, sy - 16, 6, 3);
+        ctx.fillRect(sx - 17, sy - 20, 4, 17);
+        ctx.fillRect(sx + 13, sy - 20, 4, 17);
+        // Hazard amber band & glowing cyan pressure window
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(sx - 12, sy - 10, 24, 4);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(sx - 5, sy - 17, 10, 5);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(sx - 4, sy - 16, 4, 2);
+        // Top blinking locator LED + rising micro-bubble
+        ctx.fillStyle = pulse > 0.5 ? '#fef08a' : '#ef4444';
+        ctx.fillRect(sx + 9, sy - 26, 4, 3);
+        const bPh = (state.time * 0.9 + dc.x * 0.01) % 1;
+        ctx.fillStyle = `rgba(165, 243, 252, ${(0.75 * (1 - bPh)).toFixed(2)})`;
+        ctx.fillRect(sx - 9, Math.round(sy - 24 - bPh * 26), 2, 2);
       });
 
       // 5) AUTHENTIC BIOLUMINESCENT GIANT CLAM & TUBE-CORAL OXYGEN BUBBLE VENTS!
@@ -4709,14 +4848,25 @@ window.V5_RPG_ASSETS = {
         }
       });
 
-      // Ambient Reef Fish Schools
-      state.diveFish.forEach((f) => {
+      // Articulated Pixel Reef Fish Schools (animated tail wag + dorsal fin + eye dot)
+      state.diveFish.forEach((f, idx) => {
         const fx = Math.round(f.x - cx), fy = Math.round(f.y - cy);
-        if (fx < -20 || fx > 980 || fy < 0 || fy > 540) return;
+        if (fx < -24 || fx > 984 || fy < 92 - cy || fy > 540) return;
         const dir = f.vx >= 0 ? 1 : -1;
+        const wag = Math.round(Math.sin(state.time * 10 + idx * 1.7) * 1.5);
+        // Body oval in crisp pixel blocks
         ctx.fillStyle = f.color;
-        ctx.fillRect(fx - 5, fy - 2, 10, 4);
-        ctx.fillRect(fx - dir * 7, fy - 3, 3, 6);
+        ctx.fillRect(fx - 6, fy - 3, 12, 6);
+        ctx.fillRect(fx - 4, fy - 4, 8, 8);
+        // Dorsal fin & forked wagging tail
+        ctx.fillRect(fx - dir * 2, fy - 6, 4, 2);
+        ctx.fillRect(fx - dir * 9, fy - 4 + wag, 3, 3);
+        ctx.fillRect(fx - dir * 9, fy + 1 + wag, 3, 3);
+        // Belly highlight & dark pixel eye
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillRect(fx - 3, fy + 2, 7, 2);
+        ctx.fillStyle = '#09111a';
+        ctx.fillRect(fx + dir * 3, fy - 2, 2, 2);
       });
 
       // Eastern Trench Pirate Deep-Sea Trawl Net at x = 2170..2340
@@ -4816,6 +4966,27 @@ window.V5_RPG_ASSETS = {
       const skTop = SEA_MAIN_Y - 136 + skBob;
       if (IMAGES.walkableSkiff && skLeft > -480 && skLeft < 1020) {
         ctx.drawImage(IMAGES.walkableSkiff, skLeft, skTop, 440, 164);
+        if (Math.abs(sk.vx || 0) > 15) {
+          const movingRight = sk.vx > 0;
+          const prowX = movingRight ? (skLeft + 412) : (skLeft + 26);
+          const wakeX = movingRight ? (skLeft + 18) : (skLeft + 418);
+          const wakeDir = movingRight ? -1 : 1;
+          const skWl = skTop + 132;
+          for (let i = 0; i < 7; i++) {
+            const ph = (state.time * 2.8 + i * 0.31) % 1;
+            const sx = Math.round(prowX - wakeDir * 6 + wakeDir * ph * 26);
+            const sy = Math.round(skWl - Math.sin(ph * Math.PI) * (10 + (i % 3) * 4));
+            ctx.fillStyle = `rgba(224, 242, 254, ${(0.82 * (1 - ph)).toFixed(2)})`;
+            ctx.fillRect(sx, sy, 3, 3);
+          }
+          for (let i = 0; i < 10; i++) {
+            const ph = (state.time * 2.2 + i * 0.22) % 1;
+            const kx = Math.round(wakeX + wakeDir * ph * 115);
+            const ky = Math.round(skWl + 3 + Math.sin(i * 2.5 + state.time * 6) * 3);
+            ctx.fillStyle = `rgba(186, 230, 253, ${(0.65 * (1 - ph)).toFixed(2)})`;
+            ctx.fillRect(kx, ky, Math.max(3, Math.round(11 * (1 - ph))), 2);
+          }
+        }
         if (state.flags.pirateWarningActive && Math.floor(state.time * 8) % 2 === 0) {
           const rg = ctx.createRadialGradient(skLeft + 40, skTop + 12, 3, skLeft + 40, skTop + 12, 38);
           rg.addColorStop(0, 'rgba(239, 68, 68, 0.92)');
@@ -4902,6 +5073,15 @@ window.V5_RPG_ASSETS = {
         const jumpY = Math.abs(Math.sin(state.time * 3.6 + fs.x)) * 15;
         ctx.fillStyle = '#e0f2fe';
         ctx.fillRect(sx - 4, Math.round(SEA_LOWER_Y - 2 - jumpY), 9, 3);
+      });
+
+      // Salvage & Fishing Water Splash Droplets
+      state.skiffSplashes.forEach((sp) => {
+        const pr = sp.t / sp.maxT;
+        const sx = Math.round(sp.x - state.cameraX);
+        if (sx < -20 || sx > 980) return;
+        ctx.fillStyle = `rgba(224, 242, 254, ${(0.88 * (1 - pr)).toFixed(2)})`;
+        ctx.fillRect(sx, Math.round(sp.y), sp.r, sp.r);
       });
 
       // Foreground Reef Rocks & Seagulls
@@ -5375,36 +5555,83 @@ window.V5_RPG_ASSETS = {
       if (IMAGES.propBunk2) ctx.drawImage(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height);
       if (IMAGES.propDistStove) ctx.drawImage(IMAGES.propDistStove, geo.distX, floorY - IMAGES.propDistStove.height);
       if (geo.cols >= 4) {
-        // Pixel-crisp 0° Riveted Steel Salvage Workbench + Anvil Vice + Amber Work Lamp in the expanded 3rd bay!
+        // High-Contrast Pure 0° Riveted Rust-Orange & Brushed-Steel Salvage Workbench + Vise + Gooseneck Work Lamp!
         const wx = geo.benchX, wy = floorY;
-        ctx.fillStyle = '#1f2937';
-        ctx.fillRect(wx + 4, wy - 40, 6, 40);
-        ctx.fillRect(wx + 62, wy - 40, 6, 40);
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(wx + 4, wy - 20, 64, 5);
-        // Heavy steel tabletop slab with brass rivets
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(wx, wy - 46, 72, 7);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(wx, wy - 39, 72, 2);
-        ctx.fillStyle = '#d97706';
-        for (let rx = wx + 6; rx < wx + 68; rx += 14) ctx.fillRect(rx, wy - 44, 2, 2);
-        // Mounted steel jaw vice & tool pegboard
-        ctx.fillStyle = '#64748b';
-        ctx.fillRect(wx + 10, wy - 56, 14, 10);
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillRect(wx + 8, wy - 58, 18, 3);
+        // Dark 1px pixel silhouette backing for lower industrial tool cabinet
+        ctx.fillStyle = '#0b1017';
+        ctx.fillRect(wx + 2, wy - 42, 72, 42);
+        // Heavy steel legs & recessed toe-kick shadow
         ctx.fillStyle = '#1e293b';
-        ctx.fillRect(wx + 32, wy - 74, 34, 24);
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(wx + 32.5, wy - 73.5, 33, 23);
-        // Hanging wrench & gear silhouettes + warm work lamp
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fillRect(wx + 39, wy - 69, 3, 14);
-        ctx.fillRect(wx + 49, wy - 67, 10, 3);
+        ctx.fillRect(wx + 4, wy - 40, 68, 38);
+        // Left 2-drawer rust-orange industrial steel tool chest + right open parts shelf
+        ctx.fillStyle = '#9a3412';
+        ctx.fillRect(wx + 6, wy - 38, 34, 15);
+        ctx.fillRect(wx + 6, wy - 21, 34, 15);
+        ctx.fillStyle = '#c2410c';
+        ctx.fillRect(wx + 6, wy - 38, 34, 3);
+        ctx.fillRect(wx + 6, wy - 21, 34, 3);
+        // Brass drawer pulls
         ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(wx + 56, wy - 80, 6, 5);
+        ctx.fillRect(wx + 18, wy - 32, 10, 2);
+        ctx.fillRect(wx + 18, wy - 15, 10, 2);
+        // Right lower steel shelf with spare copper coil & scrap stack
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(wx + 43, wy - 38, 27, 32);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(wx + 43, wy - 22, 27, 3);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(wx + 47, wy - 30, 8, 8);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(wx + 58, wy - 15, 10, 6);
+        // Brushed-steel anvil tabletop slab (bright top bevel + brass rivets + dark outline)
+        ctx.fillStyle = '#090e15';
+        ctx.fillRect(wx - 1, wy - 49, 78, 9);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(wx, wy - 48, 76, 7);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(wx, wy - 48, 76, 2);
+        ctx.fillStyle = '#fbbf24';
+        for (let rx = wx + 5; rx < wx + 73; rx += 13) ctx.fillRect(rx, wy - 45, 2, 2);
+        // Heavy cast-iron bench vise on left corner
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(wx + 5, wy - 60, 18, 11);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(wx + 6, wy - 59, 16, 8);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(wx + 4, wy - 61, 20, 3);
+        ctx.fillRect(wx + 2, wy - 56, 3, 7);
+        // Framed dark steel tool pegboard on wall
+        ctx.fillStyle = '#090e15';
+        ctx.fillRect(wx + 28, wy - 81, 44, 30);
+        ctx.fillStyle = '#17202b';
+        ctx.fillRect(wx + 30, wy - 79, 40, 26);
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(wx + 29, wy - 80, 3, 3); ctx.fillRect(wx + 68, wy - 80, 3, 3);
+        ctx.fillRect(wx + 29, wy - 55, 3, 3); ctx.fillRect(wx + 68, wy - 55, 3, 3);
+        // Crisp hanging spanner wrench, saw blade & brass gear on pegboard
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(wx + 36, wy - 75, 3, 16);
+        ctx.fillRect(wx + 34, wy - 76, 7, 3);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(wx + 47, wy - 73, 7, 7);
+        ctx.fillStyle = '#17202b';
+        ctx.fillRect(wx + 49, wy - 71, 3, 3);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(wx + 58, wy - 75, 8, 4);
+        ctx.fillRect(wx + 60, wy - 71, 4, 10);
+        // Articulated gooseneck work lamp + warm amber glow pool over workbench
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(wx + 66, wy - 90, 3, 10);
+        ctx.fillRect(wx + 57, wy - 91, 11, 3);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(wx + 54, wy - 89, 8, 5);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(wx + 55, wy - 85, 6, 2);
+        const wg = ctx.createRadialGradient(wx + 48, wy - 62, 4, wx + 48, wy - 62, 42);
+        wg.addColorStop(0, 'rgba(251, 191, 36, 0.24)');
+        wg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = wg;
+        ctx.fillRect(wx + 6, wy - 92, 74, 54);
       }
       if (IMAGES.propSteelLocker) ctx.drawImage(IMAGES.propSteelLocker, geo.lockerX, floorY - IMAGES.propSteelLocker.height);
 
@@ -5415,12 +5642,14 @@ window.V5_RPG_ASSETS = {
       const ptFrame = ptClimb ? (10 + Math.floor(pt.climbDist / CLIMB_STRIDE_PX) % 4) : (pt.moving ? Math.floor(pt.walkDist / WALK_STRIDE_PX) % 8 : 8);
       drawHeroSprite(partnerSheet, ptFrame, pt.x, pt.y + bob, pt.face, 0.92, ptClimb, 1.6, !pt.moving && !ptClimb);
       if (!pt.moving && !ptClimb) {
-        ctx.fillStyle = 'rgba(13, 19, 28, 0.78)';
-        ctx.fillRect(Math.round(pt.x - 38), pt.y + bob - 82, 76, 14);
+        const nearActiveHero = Math.abs(pt.x - state.player.x) < 50 && Math.abs(pt.y - state.player.y) < 26;
+        const badgeTop = pt.y + bob - (nearActiveHero ? 98 : 82);
+        ctx.fillStyle = 'rgba(13, 19, 28, 0.82)';
+        ctx.fillRect(Math.round(pt.x - 38), badgeTop, 76, 14);
         ctx.fillStyle = '#cbd5e1';
         ctx.font = '10px "Inter", "Noto Sans SC", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(pt.task, Math.round(pt.x), pt.y + bob - 74);
+        ctx.fillText(pt.task, Math.round(pt.x), badgeTop + 10);
       }
 
       // 8) Draw Active Player-Controlled Hero (0.92x Full RPG Scale + Subtle Golden Active Marker!)
@@ -5629,6 +5858,16 @@ window.V5_RPG_ASSETS = {
 
       if (inCrit || inSweet) {
         state.stamina = Math.max(0, state.stamina - 8);
+        for (let si = 0; si < 14; si++) {
+          state.skiffSplashes.push({
+            x: school.x + (Math.random() - 0.5) * 24,
+            y: SEA_LOWER_Y - 4,
+            vx: (Math.random() - 0.5) * 110,
+            vy: -88 - Math.random() * 82,
+            t: 0, maxT: 0.5 + Math.random() * 0.22,
+            r: 2 + Math.floor(Math.random() * 3)
+          });
+        }
         school.used = true;
         const qty = inCrit ? 2 : 1;
         const catchId = (inCrit && school.itemId === 'bass') ? 'snapper' : school.itemId;
@@ -5766,8 +6005,10 @@ window.V5_RPG_ASSETS = {
         state.cgPlayer.onDone = null;
         state.cgPlayer.open = false;
         document.getElementById('cgOverlay').classList.add('hidden');
-        if (state.cgPlayer.singleMode) {
-          if (typeof cb === 'function') cb(); else openModal('album');
+        if (typeof cb === 'function') {
+          cb();
+        } else if (state.cgPlayer.singleMode) {
+          openModal('album');
         } else {
           jumpToChapter('seg1_lab');
         }
