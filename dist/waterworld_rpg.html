@@ -2002,7 +2002,10 @@ window.V5_RPG_ASSETS = {
       const blackLayer = document.getElementById('cgBlackTextLayer');
       const captionBar = document.getElementById('cgCaptionBar');
       const hdrEl = document.getElementById('cgHeaderTitle');
-      if (hdrEl) hdrEl.textContent = cg.title ? `《水世界》· ${cg.title}` : '《水世界》· 淹没纪元';
+      if (hdrEl) {
+        const progTag = !state.cgPlayer.singleMode ? ` (${state.cgPlayer.slideIdx + 1}/3)` : '';
+        hdrEl.textContent = cg.title ? `《水世界》· ${cg.title}${progTag}` : `《水世界》· 淹没纪元${progTag}`;
+      }
 
       if (state.cgPlayer.phase === 'black_text' && cg.blackText) {
         blackLayer.classList.remove('hidden');
@@ -2345,22 +2348,27 @@ window.V5_RPG_ASSETS = {
           return;
         }
 
+        const usedP = state.pocket.filter(Boolean).length;
+        const usedSk = state.skiffCargoSlots.filter(Boolean).length + state.skiffFishSlots.filter(Boolean).length;
+        const usedH = state.shipHoldSlots.filter(Boolean).length;
+        const calcVal = (arr) => arr.reduce((sum, s) => sum + (s && ITEMS_DB[s.id] ? ITEMS_DB[s.id].price * s.qty : 0), 0);
+        const totalCargoVal = calcVal(state.pocket) + calcVal(state.skiffCargoSlots) + calcVal(state.skiffFishSlots) + calcVal(state.shipHoldSlots);
         wrap.innerHTML = `
-          <div class="flex items-center justify-between text-xs mb-2">
-            <span class="text-amber-200 font-semibold">🎒 三分离储物总览（在船上走近货箱/鱼桶/铁柜按 [E] 即可原位弹出《饥荒》式储物格！）</span>
-            <span class="text-sky-300">${statusNote || `水币 🪙${state.credits}`}</span>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
+            <span class="text-amber-200 font-semibold">🎒 三分离储物总览（走近船上货箱/鱼桶/铁柜按 [E] 即可原位开启）</span>
+            <span class="text-sky-300">${statusNote || `水币 🪙${state.credits} · 物资总估价 🪙${totalCargoVal}`}</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
             <div class="pixel-slot rounded p-2.5">
-              <div class="font-bold text-amber-200 mb-1.5">① 角色随身栏（底部常驻8格）</div>
+              <div class="font-bold text-amber-200 mb-1.5">① 随身栏（${usedP}/8）</div>
               <div id="ovPocket" class="grid grid-cols-4 gap-1.5"></div>
             </div>
             <div class="pixel-slot rounded p-2.5">
-              <div class="font-bold text-sky-300 mb-1.5">② 小船货箱(6格) & 鱼桶(4格)</div>
+              <div class="font-bold text-sky-300 mb-1.5">② 小船货箱 & 鱼桶（${usedSk}/10）</div>
               <div id="ovSkiff" class="grid grid-cols-5 gap-1"></div>
             </div>
             <div class="pixel-slot rounded p-2.5">
-              <div class="font-bold text-emerald-300 mb-1.5">③ 双人主船舱内铁柜（12格）</div>
+              <div class="font-bold text-emerald-300 mb-1.5">③ 主船舱内铁柜（${usedH}/12）</div>
               <div id="ovHold" class="grid grid-cols-4 gap-1.5"></div>
             </div>
           </div>
@@ -2390,6 +2398,7 @@ window.V5_RPG_ASSETS = {
                   s.qty--; if (s.qty <= 0) arr[idx] = null;
                   Sound.loot();
                   renderBottomPocketBar();
+                  saveGameProgress();
                   renderModalContent(`已将 ${it.name} 移至${label}`);
                 } else {
                   renderModalContent(`${label}已满！`);
@@ -2418,6 +2427,7 @@ window.V5_RPG_ASSETS = {
           });
           if (moved > 0) {
             Sound.critLoot();
+            saveGameProgress();
             renderModalContent(`已将小船 ${moved} 件物资归入主船铁柜`);
           } else {
             renderModalContent('小船货箱/鱼桶内无可转移物资（或主船铁柜已满）');
@@ -2569,14 +2579,14 @@ window.V5_RPG_ASSETS = {
             <div class="pixel-slot rounded p-3">
               <div class="text-amber-200 font-bold mb-2">⚡ 章节直达与快速试玩（自由重温全六幕与双人起始船）</div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <button type="button" data-mjump="title" class="mjump-btn pixel-pill py-2 rounded">开始界面+动态像素序幕</button>
-                <button type="button" data-mjump="seg1_lab" class="mjump-btn pixel-pill py-2 rounded">1-1A 双梯实验室+跳海弧线</button>
-                <button type="button" data-mjump="seg1_dive" class="mjump-btn pixel-pill py-2 rounded">1-1B 戴夫级巡逻艇巨蚌深潜</button>
-                <button type="button" data-mjump="seg2_skiff" class="mjump-btn pixel-pill py-2 rounded">1-2A 五层海面+原位箱格</button>
-                <button type="button" data-mjump="seg2_atoll" class="mjump-btn pixel-pill py-2 rounded">1-2B 纯0°三层环礁+盖被睡觉</button>
-                <button type="button" data-mjump="seg3_pirate" class="mjump-btn pixel-pill py-2 rounded">1-4 底舱铁笼内关押</button>
-                <button type="button" data-mjump="seg3_deck" class="mjump-btn pixel-pill py-2 rounded">1-5 瓦片拼装海战上甲板</button>
-                <button type="button" data-mjump="mothership" class="mjump-btn pixel-pill active py-2 rounded font-bold">⚓ 双主角切换RPG起始船</button>
+                <button type="button" data-mjump="title" class="mjump-btn pixel-pill ${state.titleOpen ? 'active font-bold' : ''} py-2 rounded">开始界面+动态像素序幕</button>
+                <button type="button" data-mjump="seg1_lab" class="mjump-btn pixel-pill ${state.segment === 'seg1_lab' ? 'active font-bold' : ''} py-2 rounded">1-1A 双梯实验室+跳海弧线</button>
+                <button type="button" data-mjump="seg1_dive" class="mjump-btn pixel-pill ${state.segment === 'seg1_dive' ? 'active font-bold' : ''} py-2 rounded">1-1B 深海珊瑚峡谷潜游</button>
+                <button type="button" data-mjump="seg2_skiff" class="mjump-btn pixel-pill ${state.segment === 'seg2_homeland' && state.skiff.aboard ? 'active font-bold' : ''} py-2 rounded">1-2A 五层海面小船打捞</button>
+                <button type="button" data-mjump="seg2_atoll" class="mjump-btn pixel-pill ${state.segment === 'seg2_homeland' && !state.skiff.aboard ? 'active font-bold' : ''} py-2 rounded">1-2B 锈锚三层环礁+交易</button>
+                <button type="button" data-mjump="seg3_pirate" class="mjump-btn pixel-pill ${state.segment === 'seg3_pirate' && state.piratePlane === 'brig' ? 'active font-bold' : ''} py-2 rounded">1-4 底舱铁笼营救三七</button>
+                <button type="button" data-mjump="seg3_deck" class="mjump-btn pixel-pill ${state.segment === 'seg3_pirate' && state.piratePlane !== 'brig' ? 'active font-bold' : ''} py-2 rounded">1-5 海盗炮舰甲板海战</button>
+                <button type="button" data-mjump="mothership" class="mjump-btn pixel-pill ${state.segment === 'mothership' ? 'active font-bold' : ''} py-2 rounded">⚓ 双主角切换RPG起始船</button>
               </div>
             </div>
           </div>
@@ -2685,11 +2695,11 @@ window.V5_RPG_ASSETS = {
         if (state.skiff.aboard && (state.flags.seg2SalvagedCount < 1 || state.flags.seg2FishedCount < 1)) {
           return '【1-2A 五层海面】握舵开到前置浮物处松舵打捞入铝箱，钓1条鱼后向右靠泊三层环礁。';
         }
-        return '【1-2B 纯0°三层环礁】爬铁梯上二层找【杂货铺阿琳】交易。';
+        return '【1-2B 锈锚三层环礁】爬铁梯上二层找【杂货铺阿琳】交易。';
       }
       if (state.segment === 'seg3_pirate') {
         if (!state.flags.met37InBrig) return '【1-4 闭合底舱】向右走到铁笼前，与关在笼子里面的37号对话。';
-        if (!state.flags.enemyPirateBurning) return '【1-5 瓦片海战甲板】爬梯上露天甲板：从弹药架抱起破甲弹 → 装填船首主炮轰燃敌舰！';
+        if (!state.flags.enemyPirateBurning) return '【1-5 海盗炮舰甲板】爬梯上露天甲板：从弹药架抱起破甲弹 → 装填船首主炮轰燃敌舰！';
         if (!state.flags.freedSanqiFromBrig) return '【1-6 下舱救人】顺舱梯下底舱撬锁救出“三七”（三七走到梯口背视爬梯跟随）。';
         return '【1-6 割索夺船】带三七到露天甲板最右端船尾割断系缆夺船！';
       }
@@ -3592,7 +3602,7 @@ window.V5_RPG_ASSETS = {
         state.cameraX += (Math.max(0, Math.min(4640 - 960, sk.x - 420)) - state.cameraX) * Math.min(1, dt * 7);
         document.getElementById('contextStatusHint').textContent = sk.steering
           ? '1-2A 五层海面掌舵航行（浮物前置不遮挡）'
-          : '1-2A 小船工位甲板（箱桶按E弹出饥荒式原位储物格）';
+          : '1-2A 小船工位甲板（走近箱桶按 [E] 开启原位储物格）';
         return;
       }
 
