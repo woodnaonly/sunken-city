@@ -1534,11 +1534,13 @@
         const isShop = state.modalView === 'shop';
         if (isShop) {
           const sellableIds = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'];
+          const allTradePools = [state.pocket, state.skiffCargoSlots, state.skiffFishSlots, state.shipHoldSlots];
           const hotSellId = sellableIds[(Math.max(1, state.dayCount) - 1) % sellableIds.length];
           const hotItem = ITEMS_DB[hotSellId];
           const getSellPrice = (it) => it.id === hotSellId ? Math.round(it.price * 1.35) : it.price;
-          const totalSellableQty = sellableIds.reduce((acc, id) =>
-            acc + countItemInSlots(state.pocket, id) + countItemInSlots(state.skiffCargoSlots, id) + countItemInSlots(state.skiffFishSlots, id), 0);
+          const countAcrossAll = (id) => allTradePools.reduce((sum, arr) => sum + countItemInSlots(arr, id), 0);
+          const totalSellableQty = sellableIds.reduce((acc, id) => acc + countAcrossAll(id), 0);
+          const totalSellableEarn = sellableIds.reduce((acc, id) => acc + countAcrossAll(id) * getSellPrice(ITEMS_DB[id]), 0);
 
           wrap.innerHTML = `
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
@@ -1547,21 +1549,23 @@
             </div>
             <div id="shopGridWrap" class="grid grid-cols-3 sm:grid-cols-4 gap-2"></div>
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 text-xs text-amber-200/90">
-              <span>倒挂行情：淡水与黑泥土昂贵，海鱼/废钢/电路点击即可卖出。</span>
+              <span id="shopInspectHint">倒挂行情：淡水与黑泥土昂贵，海鱼/废钢/电路（含主船铁柜）点击即售。</span>
               <div class="flex items-center gap-2">
-                <button id="shopSellAllBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-emerald-300">${totalSellableQty > 0 ? `一键卖出渔获/废钢 (${totalSellableQty})` : '无可售物资'}</button>
+                <button id="shopSellAllBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-emerald-300">${totalSellableQty > 0 ? `一键卖出 ${totalSellableQty}件 (+🪙${totalSellableEarn})` : '无可售物资'}</button>
                 <button id="shopDoneBtn" type="button" class="pixel-pill active px-3 py-1 rounded">完成交易</button>
               </div>
             </div>
           `;
           const sg = wrap.querySelector('#shopGridWrap');
+          const shopHintEl = wrap.querySelector('#shopInspectHint');
           Object.values(ITEMS_DB).forEach((item) => {
-            const cnt = countItemInSlots(state.pocket, item.id) + countItemInSlots(state.skiffCargoSlots, item.id) + countItemInSlots(state.skiffFishSlots, item.id);
+            const cnt = countAcrossAll(item.id);
             const isSellable = sellableIds.includes(item.id);
             const isHot = isSellable && item.id === hotSellId;
             const effPrice = isSellable ? getSellPrice(item) : item.price;
             const btn = document.createElement('button');
             btn.type = 'button';
+            btn.title = item.desc;
             btn.className = isHot ? 'pixel-slot rounded p-2 text-left flex items-center gap-2 relative ring-1 ring-amber-400/80 bg-amber-950/35' : 'pixel-slot rounded p-2 text-left flex items-center gap-2 relative';
             btn.innerHTML = `
               <canvas width="40" height="40" class="pixel-img w-8 h-8 shrink-0"></canvas>
@@ -1571,16 +1575,21 @@
               </div>
             `;
             drawItemIconToCanvas(btn.querySelector('canvas'), item.icon);
+            btn.addEventListener('mouseenter', () => {
+              if (shopHintEl) shopHintEl.innerHTML = `<b class="text-amber-200">${item.name}</b>：${item.desc}`;
+            });
             btn.addEventListener('click', () => {
               if (isSellable) {
                 const sold = consumeItemFromSlots(state.pocket, item.id, 1)
                   || consumeItemFromSlots(state.skiffCargoSlots, item.id, 1)
-                  || consumeItemFromSlots(state.skiffFishSlots, item.id, 1);
+                  || consumeItemFromSlots(state.skiffFishSlots, item.id, 1)
+                  || consumeItemFromSlots(state.shipHoldSlots, item.id, 1);
                 if (sold) {
                   state.credits += effPrice;
                   state.flags.atollTradedOnce = true;
                   Sound.loot();
                   renderBottomPocketBar();
+                  saveGameProgress();
                   renderModalContent(`卖出 ${item.name} +🪙${effPrice}`);
                 } else {
                   renderModalContent(`没有可出售的 ${item.name}`);
@@ -1591,6 +1600,7 @@
                   state.flags.atollTradedOnce = true;
                   Sound.loot();
                   renderBottomPocketBar();
+                  saveGameProgress();
                   renderModalContent(`购入 ${item.name}`);
                 } else {
                   renderModalContent('随身栏已满！');
@@ -1606,7 +1616,7 @@
             sellableIds.forEach((id) => {
               const it = ITEMS_DB[id];
               const pEach = getSellPrice(it);
-              [state.pocket, state.skiffCargoSlots, state.skiffFishSlots].forEach((arr) => {
+              allTradePools.forEach((arr) => {
                 for (let i = 0; i < arr.length; i++) {
                   if (arr[i] && arr[i].id === id) {
                     soldCount += arr[i].qty;
@@ -1621,9 +1631,10 @@
               state.flags.atollTradedOnce = true;
               Sound.critLoot();
               renderBottomPocketBar();
+              saveGameProgress();
               renderModalContent(`一键卖出 ${soldCount} 件物资 +🪙${earned}`);
             } else {
-              renderModalContent('随身栏与小船箱桶里暂无可售物资');
+              renderModalContent('随身栏、小船箱桶与主船铁柜均无可售物资');
             }
           });
           wrap.querySelector('#shopDoneBtn').addEventListener('click', () => {
