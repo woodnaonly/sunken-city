@@ -751,7 +751,7 @@
       if (!info) { popup.classList.add('hidden'); return; }
 
       popup.classList.remove('hidden');
-      popup.style.width = info.cols === 4 ? '218px' : (info.cols === 2 ? '146px' : '186px');
+      popup.style.width = info.cols === 4 ? '224px' : (info.cols === 2 ? '176px' : '202px');
       document.getElementById('spatialTitle').textContent = info.title;
       const grid = document.getElementById('spatialGrid');
       grid.className = `grid gap-1 ${info.cols === 4 ? 'grid-cols-4' : (info.cols === 2 ? 'grid-cols-2' : 'grid-cols-3')}`;
@@ -776,6 +776,7 @@
               Sound.loot();
               renderSpatialContainerDom();
               renderBottomPocketBar();
+              saveGameProgress();
             } else {
               showLootToast(slot.id, '随身栏已满！');
             }
@@ -5422,7 +5423,19 @@
         ctx.fillText('🔧 船首可扩建第4舱', px + 61, py + 14);
       }
       if (IMAGES.propBunk2) ctx.drawImage(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height);
-      if (IMAGES.propDistStove) ctx.drawImage(IMAGES.propDistStove, geo.distX, floorY - IMAGES.propDistStove.height);
+      if (IMAGES.propDistStove) {
+        ctx.drawImage(IMAGES.propDistStove, geo.distX, floorY - IMAGES.propDistStove.height);
+        const totalNowMin = state.dayCount * 1440 + state.clockMinutes;
+        if (totalNowMin >= (sb._nextWaterMin || 0)) {
+          const dropBob = Math.round(Math.sin(state.time * 4.0) * 2.5);
+          const dx0 = geo.distX + 38, dy0 = floorY - IMAGES.propDistStove.height - 14 + dropBob;
+          ctx.fillStyle = '#0ea5e9';
+          ctx.fillRect(dx0 - 2, dy0 + 2, 5, 5);
+          ctx.fillRect(dx0 - 1, dy0, 3, 2);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(dx0 - 1, dy0 + 3, 2, 2);
+        }
+      }
       if (geo.cols >= 4) {
         // High-Contrast Pure 0° Riveted Rust-Orange & Brushed-Steel Salvage Workbench + Vise + Gooseneck Work Lamp!
         const wx = geo.benchX, wy = floorY;
@@ -5576,6 +5589,18 @@
           ctx.fillStyle = `rgba(203, 213, 225, ${(0.42 * (1 - ph)).toFixed(2)})`;
           ctx.fillRect(px, py, sz, sz);
         }
+        // Top-center riveted Voyage Navigation Plaque (y=54..80)
+        const sailNm = Math.max(1, Math.round(Math.hypot(sb.targetMapX - sb.mapX, sb.targetMapY - sb.mapY) / 10));
+        const vx = 290, vy = 54, vw = 380, vh = 26;
+        ctx.fillStyle = 'rgba(15, 22, 31, 0.88)';
+        ctx.fillRect(vx, vy, vw, vh);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(vx, vy, 3, 3); ctx.fillRect(vx + vw - 3, vy, 3, 3);
+        ctx.fillRect(vx, vy + vh - 3, 3, 3); ctx.fillRect(vx + vw - 3, vy + vh - 3, 3, 3);
+        ctx.fillStyle = '#bae6fd';
+        ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`⛵ 正破雾驶向：${sb.targetLabel || '迷雾海域'} · 剩余 ${sailNm} 海里`, vx + vw / 2, vy + 17);
       }
     }
 
@@ -5846,10 +5871,37 @@
             info.slots[idx] = null; moved++;
           }
         });
-        if (moved > 0) Sound.loot();
+        if (moved > 0) { Sound.loot(); saveGameProgress(); }
         renderSpatialContainerDom();
         renderBottomPocketBar();
       });
+      const btnStashAll = document.getElementById('btnSpatialStashAll');
+      if (btnStashAll) {
+        btnStashAll.addEventListener('click', () => {
+          const info = getContainerSlotsByKey(state.activeSpatialContainer);
+          if (!info) return;
+          const keepOnPerson = new Set(['water', 'jerky', 'soup']);
+          const fishOnly = state.activeSpatialContainer === 'skiff_bucket';
+          let moved = 0;
+          state.pocket.forEach((s, idx) => {
+            if (!s) return;
+            if (fishOnly && s.id !== 'bass' && s.id !== 'snapper') return;
+            if (!fishOnly && keepOnPerson.has(s.id)) return;
+            if (addItemToSlots(info.slots, s.id, s.qty)) {
+              state.pocket[idx] = null; moved++;
+            }
+          });
+          if (moved > 0) {
+            Sound.loot();
+            saveGameProgress();
+            showLootToast('scrap', `已将随身 ${moved} 组物资存入${info.title.replace(/^.+?\s/, '')}`);
+          } else {
+            showLootToast('stash_none', fishOnly ? '随身栏暂无可入桶海鱼' : '随身栏暂无可入箱物资（已保留饮水食物）');
+          }
+          renderSpatialContainerDom();
+          renderBottomPocketBar();
+        });
+      }
 
       document.getElementById('tbTitleBtn').addEventListener('click', () => { Sound.unlock(); Sound.talk(); openTitleScreen(); });
       document.getElementById('tbWeatherBtn').addEventListener('click', () => cycleWeatherTest());
