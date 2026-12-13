@@ -2656,7 +2656,7 @@
             worldX: dc.x, worldY: dc.y - 44, label: `[E] 回收${dc.name}`,
             onTrigger: () => {
               dc.used = true;
-              addItemToSlots(state.pocket, dc.itemId, 1);
+              const podDest = addItemToPocketOrHold(dc.itemId, 1);
               state.oxygen = Math.min(100, (state.oxygen || 0) + 18);
               Sound.critLoot();
               renderBottomPocketBar();
@@ -2667,7 +2667,7 @@
                 });
               }
               saveGameProgress();
-              showLootToast(dc.itemId, '+1 (深潜海底打捞)');
+              showLootToast(dc.itemId, podDest === 'hold' ? '+1 · 氧气+18% (已存主船铁柜)' : '+1 · 氧气+18% (深潜海底打捞)');
             }
           };
           break;
@@ -2880,7 +2880,7 @@
                   return;
                 }
                 if (state.stamina < 8) {
-                  startDialogue([{ speaker: '小汐', bust: 1, text: '体力见底啦，先吃口干粮。' }]);
+                  startDialogue([{ speaker: '小汐', bust: 1, text: '体力不足 8 点啦！按底部快捷键 [1-8] 喝口淡水或吃干粮再甩竿吧。' }]);
                   return;
                 }
                 p.mode = 'fish';
@@ -2906,7 +2906,7 @@
                 state.activeSpatialContainer === 'skiff_bucket' ? closeSpatialContainer() : openSpatialContainer('skiff_bucket');
               }
             };
-          } else if (sk.fromMothership && (sk.x <= 580 || sk.x >= 1780)) {
+          } else if (sk.fromMothership && (sk.x <= 685 || sk.x >= 1780)) {
             state.nearPrompt = {
               worldX: p.x, worldY: p.y - 88, label: '[E] 收艇返回双人起始船',
               onTrigger: () => { Sound.loot(); jumpToChapter('mothership'); saveGameProgress(); }
@@ -5873,15 +5873,21 @@
         school.used = true;
         const qty = inCrit ? 2 : 1;
         const catchId = (inCrit && school.itemId === 'bass') ? 'snapper' : school.itemId;
-        if (!addItemToSlots(state.skiffFishSlots, catchId, qty)) {
-          addItemToSlots(state.pocket, catchId, qty);
-        }
+        let fishDest = null;
+        if (addItemToSlots(state.skiffFishSlots, catchId, qty)) fishDest = '存入活鱼桶';
+        else if (addItemToSlots(state.pocket, catchId, qty)) fishDest = '鱼桶已满，装入随身栏';
+        else if (addItemToSlots(state.shipHoldSlots, catchId, qty)) fishDest = '已转存主船铁柜';
         state.flags.seg2FishedCount++;
         if (inCrit) Sound.critLoot(); else Sound.loot();
         renderBottomPocketBar();
         if (state.activeSpatialContainer === 'skiff_bucket') renderSpatialContainerDom();
         saveGameProgress();
-        showLootToast(catchId, inCrit ? `+${qty} 暴击满竿！(存入活鱼桶)` : `+1 (放入小船活鱼铁桶)`);
+        showLootToast(
+          catchId,
+          fishDest
+            ? (inCrit ? `+${qty} 暴击满竿！(${fishDest})` : `+1 (${fishDest})`)
+            : '所有储物格已满，请先整理物资！'
+        );
       } else {
         state.stamina = Math.max(0, state.stamina - 3);
         Sound.splash();
