@@ -1728,7 +1728,7 @@
             <canvas id="seaChartInteractiveCv" width="680" height="300" class="pixel-img w-full max-w-[740px] h-auto rounded cursor-crosshair shadow-xl"></canvas>
           </div>
           <div id="chartFooterStrip" class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-100/85 mt-1.5 px-1">
-            <span>⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || '微光浅滩沉舰'}</b> · ${sb.sailing ? `正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>` : '锚泊待命'}</span>
+            <span id="chartAnchorStatus">⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || '微光浅滩沉舰'}</b> · ${(sb.targetMapX !== null && sb.targetMapY !== null) ? `正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>` : '锚泊待命'}</span>
             <span id="chartHoverDetail" class="text-slate-300">悬停海域标记查看情报 · 首探新海域奖水币与稀缺物资</span>
           </div>
         `;
@@ -1759,18 +1759,22 @@
         mapCv.addEventListener('click', (e) => {
           const r = mapCv.getBoundingClientRect();
           const mx = Math.round(((e.clientX - r.left) / r.width) * 680);
-          const my = Math.round(((e.clientY - r.top) / r.height) * 312);
+          const my = Math.round(((e.clientY - r.top) / r.height) * 300);
           if (!canSail) jumpToChapter('mothership');
           let nearLm = null;
           for (const lm of SEA_MAP_LANDMARKS) {
-            if (Math.hypot(lm.x - mx, lm.y - my) <= 28) { nearLm = lm; break; }
+            if (Math.hypot(lm.x - mx, lm.y - my) <= 32) { nearLm = lm; break; }
           }
           sb.targetMapX = nearLm ? nearLm.x : Math.max(28, Math.min(652, mx));
-          sb.targetMapY = nearLm ? nearLm.y : Math.max(24, Math.min(288, my));
+          sb.targetMapY = nearLm ? nearLm.y : Math.max(24, Math.min(276, my));
           sb.targetLabel = nearLm ? nearLm.name : `迷雾海域 (${sb.targetMapX},${sb.targetMapY})`;
           Sound.loot();
           drawInteractiveSeaChart(mapCv);
           document.getElementById('chartCoordHint').textContent = `已设定航向 → ${sb.targetLabel}`;
+          const anchorEl = document.getElementById('chartAnchorStatus');
+          if (anchorEl) {
+            anchorEl.innerHTML = `⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || '微光浅滩沉舰'}</b> · 正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>`;
+          }
         });
         return;
       }
@@ -4147,6 +4151,34 @@
       swHalo.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = swHalo;
       ctx.fillRect(levX - 14, levY - 14, 50, 50);
+      if (!state.flags.labDoorUnlocked && levX > -40 && levX < 960) {
+        const swBob = Math.round(Math.sin(state.time * 4.2) * 2);
+        ctx.fillStyle = 'rgba(15, 22, 31, 0.88)';
+        ctx.fillRect(levX - 24, levY - 24 + swBob, 70, 17);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(levX - 24, levY - 24 + swBob, 2, 2); ctx.fillRect(levX + 44, levY - 24 + swBob, 2, 2);
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('▼ 应急闸', levX + 11, levY - 12 + swBob);
+      }
+      // Compact riveted 1-1A Lab Escape Status Plaque (top-center, y=54..80)
+      const lpx = 290, lpy = 54, lpw = 380, lph = 26;
+      ctx.fillStyle = 'rgba(15, 22, 31, 0.88)';
+      ctx.fillRect(lpx, lpy, lpw, lph);
+      ctx.fillStyle = state.flags.labDoorUnlocked ? '#34d399' : '#ef4444';
+      ctx.fillRect(lpx, lpy, 3, 3); ctx.fillRect(lpx + lpw - 3, lpy, 3, 3);
+      ctx.fillRect(lpx, lpy + lph - 3, 3, 3); ctx.fillRect(lpx + lpw - 3, lpy + lph - 3, 3, 3);
+      ctx.fillStyle = state.flags.labDoorUnlocked ? '#6ee7b7' : '#fecaca';
+      ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        state.flags.labDoorUnlocked
+          ? '🟢 气闸已解锁 · 向右冲出实验室跃下海崖逃生'
+          : '🔴 气闸封锁 · 爬梯上二层拉下红色应急闸',
+        lpx + lpw / 2,
+        lpy + 17
+      );
       const doorLedX = Math.round(1026 - state.cameraX);
       if (doorLedX > -30 && doorLedX < 990) {
         ctx.fillStyle = '#111821';
@@ -4970,6 +5002,38 @@
         else if (p.actionTimer > 0) f = p.actionFrame;
         else if (p.moving) f = Math.floor(p.walkDist / WALK_STRIDE_PX) % 8;
         drawHeroSprite(IMAGES.xiaoxi, f, p.x, p.y + swayY, p.face, 1, isClimb, 0.2, !p.moving && p.actionTimer <= 0);
+
+        // Caged Sanqi ambient callout bubble & riveted Brig Objective Plaque (y=54..80)
+        if (!state.flags.freedSanqiFromBrig) {
+          const callMsg = state.flags.enemyPirateBurning ? '小汐！趁乱快帮我撬锁！' : '小汐…先上甲板轰瘫敌舰！';
+          const cbX = 762, cbY = 326 + swayY + Math.round(Math.sin(state.time * 2.6) * 1.5);
+          ctx.fillStyle = 'rgba(15, 22, 31, 0.88)';
+          ctx.fillRect(cbX - 78, cbY - 18, 156, 20);
+          ctx.fillStyle = state.flags.enemyPirateBurning ? '#34d399' : '#f59e0b';
+          ctx.fillRect(cbX - 78, cbY - 18, 2, 2); ctx.fillRect(cbX + 76, cbY - 18, 2, 2);
+          ctx.fillStyle = state.flags.enemyPirateBurning ? '#a7f3d0' : '#fde68a';
+          ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(callMsg, cbX, cbY - 4);
+        }
+        const bpx = 280, bpy = 54, bpw = 400, bph = 26;
+        ctx.fillStyle = 'rgba(15, 22, 31, 0.88)';
+        ctx.fillRect(bpx, bpy, bpw, bph);
+        const brigDone = state.flags.freedSanqiFromBrig;
+        const brigReady = state.flags.enemyPirateBurning && !brigDone;
+        ctx.fillStyle = brigDone ? '#34d399' : (brigReady ? '#fbbf24' : '#f97316');
+        ctx.fillRect(bpx, bpy, 3, 3); ctx.fillRect(bpx + bpw - 3, bpy, 3, 3);
+        ctx.fillRect(bpx, bpy + bph - 3, 3, 3); ctx.fillRect(bpx + bpw - 3, bpy + bph - 3, 3, 3);
+        ctx.fillStyle = brigDone ? '#6ee7b7' : (brigReady ? '#fef08a' : '#fde68a');
+        ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          brigDone
+            ? '✅ 三七已救出！爬梯上甲板向船尾吊艇撤离'
+            : (brigReady ? '🔑 敌舰已起火！快去右舷铁笼按 [E] 撬锁救出三七' : '🔥 爬梯上甲板轰瘫敌舰，再趁乱回底舱撬锁救三七'),
+          bpx + bpw / 2,
+          bpy + 17
+        );
         return;
       }
 
