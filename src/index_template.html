@@ -396,11 +396,13 @@
       #hudPlateCanvas { width: 168px !important; }
       #timeWeatherCanvas { width: 102px !important; }
       #bottomPocketBar { bottom: 3px; padding: 2px 6px; }
-      #modalPlaqueCard { padding: 8px 10px !important; }
+      #modalPlaqueCard { padding: 6px 10px !important; max-height: calc(100% - 6px) !important; display: flex !important; flex-direction: column !important; overflow: hidden !important; }
       #modalPlaqueCard > div:first-child { flex-wrap: nowrap !important; padding-bottom: 5px !important; margin-bottom: 6px !important; }
       #modalPlaqueCard > div:first-child > div { flex-wrap: nowrap !important; gap: 3px !important; }
       .modal-nav-btn, #closeDossierBtn { padding: 2px 6px !important; font-size: 10px !important; white-space: nowrap !important; }
-      #modalContentArea { min-height: 220px !important; }
+      #modalContentArea { min-height: 0 !important; flex: 1 1 auto !important; overflow-y: auto !important; overflow-x: hidden !important; }
+      .album-cv { max-height: 66px !important; object-fit: cover !important; }
+      .album-cg-btn { padding: 3px !important; gap: 2px !important; }
       .char-pick-btn { padding: 2px 6px !important; font-size: 10px !important; white-space: nowrap !important; }
       #dossierVoyageFooter { flex-wrap: nowrap !important; white-space: nowrap !important; font-size: 9.5px !important; gap: 4px !important; padding: 4px 6px !important; }
       #modalPlaqueCard { padding: 10px 14px !important; }

@@ -5785,6 +5785,13 @@
         } else if (state.dialogue.open && state.dialogue.choices && ['1', '2', '3'].includes(k)) {
           const ch = state.dialogue.choices[parseInt(k, 10) - 1];
           if (ch) { Sound.talk(); closeDialogue(); if (typeof ch.onPick === 'function') ch.onPick(); }
+        } else if (!state.titleOpen && !state.cgPlayer.open && !state.modalOpen && !state.dialogue.open && !state.sleepAnim.active && /^[1-8]$/.test(k)) {
+          const slotIdx = parseInt(k, 10) - 1;
+          const slotBtns = document.querySelectorAll('#bottomPocketBar button');
+          if (slotBtns[slotIdx]) {
+            e.preventDefault();
+            slotBtns[slotIdx].click();
+          }
         }
       });
 
