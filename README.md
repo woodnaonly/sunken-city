@@ -1,10 +1,10 @@
-# 水世界 / 沉城 (Sunken City) v1.1.0
+# 水世界 (Waterworld RPG) v1.1.0
 
 > 淹没纪元纯 `0°` 平视像素废土海洋生存 RPG：从岸上基因培育室破柜潜海，到三层无木质锈锚环礁聚落、模块化瓦片铁甲炮艇海战，再到双角色即时切换直控移动家园。
 
-![开源像素精灵图集预览](assets/atlas_preview.png)
+![水世界 V5 实机画面总览](assets/preview_v5.png)
 
-## v1.1.0 (V5) 核心升级与可玩切片架构
+## 核心架构与玩法特性
 
 1. **真 `320×180` 实时动态像素 CG 与过场管线（`AI 构图参考 → 44 色 Bayer 有序抖动重采样 → 代码逐像素实时动效`）**
    - 标题界面、世界观三幕黑屏文字序幕、全流程 6 幅横屏剧情 CG（`3×2` 单屏无滚动相册）、迷雾航海图与室内背景统一采用 `320×180`（`960×540` 的 `1/3` 整数倍）硬边像素底板，由代码在 `10 FPS` 下实时驱动像素雨丝、高墙探照灯、培养柜绿泡、天窗漏水、热汤蒸汽与摇晃吊灯火星。
@@ -22,14 +22,13 @@
 ## 快速运行与构建
 
 - **直接运行模块化版本**：用浏览器打开根目录 `index.html`（零外部 CDN 依赖，支持离线与 GitHub Pages）。
-- **直接运行单文件离线版**：双击打开 `dist/沉城-SunkenCity.html`（单文件内联全部脚本、71 张 V5 RPG 像素资产与 152 张 `SimCore` 精灵，零网络请求）。
+- **直接运行单文件离线版**：双击打开 `dist/waterworld_rpg.html`（单文件内联全部脚本与 71 张像素资产，约 `1.75 MB`，零网络请求）。
 - **重新打包单文件版并同步 Android WebView 资产**：
   ```bash
   python3 build.py
   ```
-- **运行自动化回归测试套件**：
+- **运行自动化回归校验**：
   ```bash
-  node tests/verify_simulation.js
   node tests/verify_v5_rpg.js
   ```
 
@@ -38,6 +37,5 @@
 - `index.html` / `src/index_template.html` — 零外部依赖响应式网页入口与构建模板
 - `js/game_app.js` — V5 `0°` 平视像素生存 RPG 引擎（含 `320×180` 动态像素 CG 渲染器、双角色直控主船与 Android 返回键钩子）
 - `js/v5_rpg_assets.js` & `assets/v5_rpg/` — 71 张 V5 角色精灵表、校准 `0°` 船体瓦片、深潜资产与 `320×180` 像素 CG 原图及内联包
-- `js/simulation_core.js` / `js/game_data.js` / `js/audio_synth.js` / `js/open_source_assets.js` — `GridVessel` BFS 进水物理、四预算深潜、双条搏鱼与 Web Audio 声学核心库
-- `dist/沉城-SunkenCity.html` — 单文件全内联离线构建产物
+- `dist/waterworld_rpg.html` — 单文件全内联离线构建产物
 - `android/` — Android 16 (API 36) 原生外壳工程（`WebViewAssetLoader` 离线安全源 + `WindowInsets` 全面屏挖孔适配 + R8 压缩 + Robolectric 测试）

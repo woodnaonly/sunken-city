@@ -107,8 +107,8 @@ public class ApkInstallAndLaunchTest {
                 html = bos.toString(StandardCharsets.UTF_8.name());
             }
             assertTrue("Game HTML must exceed 500KB with inlined assets", html.length() > 500_000);
-            assertTrue("Game HTML must contain SimCore engine", html.contains("SimCore"));
-            assertTrue("Game HTML must contain OPEN_SOURCE_ASSETS", html.contains("OPEN_SOURCE_ASSETS"));
+            assertTrue("Game HTML must contain WaterworldRPG engine", html.contains("WaterworldRPG"));
+            assertTrue("Game HTML must contain V5_RPG_ASSETS", html.contains("V5_RPG_ASSETS"));
             assertTrue("Game HTML must contain Android back hook", html.contains("__handleAndroidBack"));
 
             // Test Back navigation & state save/destroy lifecycle without crash
