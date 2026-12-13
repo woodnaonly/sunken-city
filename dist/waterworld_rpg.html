@@ -1754,20 +1754,23 @@ window.V5_RPG_ASSETS = {
       hudCtx.fillStyle = '#fca5a5';
       hudCtx.fillRect(82, 26, Math.round(158 * hpRatio), 2);
 
+      const lowPulse = Math.sin(state.time * 6.5) > 0;
       if (state.segment === 'seg1_dive') {
         // Show O2 Bar in cyan during Dave-the-Diver Underwater Level!
+        const oxLow = state.oxygen <= 25;
         const oxW = Math.round(117 * (state.oxygen / 100));
-        hudCtx.fillStyle = state.oxygen < 28 ? '#f97316' : '#38bdf8';
+        hudCtx.fillStyle = oxLow ? (lowPulse ? '#ef4444' : '#f97316') : (state.oxygen < 35 ? '#f97316' : '#38bdf8');
         hudCtx.fillRect(82, 49, oxW, 6);
         const depthM = ((state.player.y - 92) * 0.082).toFixed(1);
         hudCtx.fillStyle = '#f8fafc';
         hudCtx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
         hudCtx.fillText(`37号(潜游)  HP ${state.hp}`, 84, 21);
-        hudCtx.fillStyle = '#7dd3fc';
-        hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
-        hudCtx.fillText(`O₂ ${Math.round(state.oxygen)}% · 水深 ${depthM}m`, 84, 68);
+        hudCtx.fillStyle = oxLow ? (lowPulse ? '#fca5a5' : '#fdba74') : '#7dd3fc';
+        hudCtx.font = oxLow ? 'bold 10px "Inter", "Noto Sans SC", sans-serif' : '10px "Inter", "Noto Sans SC", sans-serif';
+        hudCtx.fillText(oxLow ? `⚠ 低氧 ${Math.round(state.oxygen)}% · 快贴近巨蚌` : `O₂ ${Math.round(state.oxygen)}% · 水深 ${depthM}m`, 84, 68);
       } else {
-        hudCtx.fillStyle = stRatio < 0.25 ? '#f97316' : '#eab308';
+        const stLow = state.stamina <= 20;
+        hudCtx.fillStyle = stLow ? (lowPulse ? '#ef4444' : '#f97316') : (stRatio < 0.30 ? '#f97316' : '#eab308');
         hudCtx.fillRect(82, 49, Math.round(117 * stRatio), 6);
 
         const heroLabel = state.heroId === 'sanqi' ? (state.sanqiWearingJacket ? '三七' : '37号(灰背心)') : '小汐';
@@ -1776,16 +1779,16 @@ window.V5_RPG_ASSETS = {
         hudCtx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
         if (state.segment === 'mothership') {
           hudCtx.fillText(`${heroLabel} · 双人船(${sb.hullCols}舱瓦)`, 84, 21);
-          hudCtx.fillStyle = sb.targetMapX !== null ? '#7dd3fc' : '#fde68a';
-          hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
+          hudCtx.fillStyle = sb.targetMapX !== null ? '#7dd3fc' : (stLow ? (lowPulse ? '#fca5a5' : '#fdba74') : '#fde68a');
+          hudCtx.font = stLow && sb.targetMapX === null ? 'bold 10px "Inter", "Noto Sans SC", sans-serif' : '10px "Inter", "Noto Sans SC", sans-serif';
           const sailNm = sb.targetMapX !== null ? Math.max(1, Math.round(Math.hypot(sb.targetMapX - sb.mapX, sb.targetMapY - sb.mapY) / 10)) : 0;
-          hudCtx.fillText(sb.targetMapX !== null ? `🧭 航行→${sb.targetLabel} (${sailNm}海里)` : `体力 ${Math.round(state.stamina)} · 🪙${state.credits}`, 84, 66);
+          hudCtx.fillText(sb.targetMapX !== null ? `🧭 航行→${sb.targetLabel} (${sailNm}海里)` : (stLow ? `⚠ 体力${Math.round(state.stamina)} · 按[1-8]补给` : `体力 ${Math.round(state.stamina)} · 🪙${state.credits}`), 84, 66);
         } else {
           const waterCnt = countItemInSlots(state.pocket, 'water');
           hudCtx.fillText(`${heroLabel}  HP ${state.hp}`, 84, 21);
-          hudCtx.fillStyle = '#fde68a';
-          hudCtx.font = '10px "Inter", "Noto Sans SC", sans-serif';
-          hudCtx.fillText(`体力 ${Math.round(state.stamina)}/${state.maxStamina}  💧${waterCnt} 🪙${state.credits}`, 84, 68);
+          hudCtx.fillStyle = stLow ? (lowPulse ? '#fca5a5' : '#fdba74') : '#fde68a';
+          hudCtx.font = stLow ? 'bold 10px "Inter", "Noto Sans SC", sans-serif' : '10px "Inter", "Noto Sans SC", sans-serif';
+          hudCtx.fillText(stLow ? `⚠ 体力${Math.round(state.stamina)} · 按[1-8]饮水进食` : `体力 ${Math.round(state.stamina)}/${state.maxStamina}  💧${waterCnt} 🪙${state.credits}`, 84, 68);
         }
       }
 
@@ -5173,18 +5176,45 @@ window.V5_RPG_ASSETS = {
         ctx.restore();
       }
 
+      // Low-oxygen hypoxic edge vignette when O2 <= 25%
+      const oxLow = state.oxygen <= 25;
+      if (oxLow) {
+        const pulse = 0.14 + 0.14 * Math.abs(Math.sin(state.time * 4.4));
+        const vig = ctx.createRadialGradient(480, 270, 210, 480, 270, 540);
+        vig.addColorStop(0, 'rgba(185, 28, 28, 0)');
+        vig.addColorStop(1, `rgba(220, 38, 38, ${pulse.toFixed(3)})`);
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, 960, 540);
+      }
+
       // Compact Dave-the-Diver Dive Gauge Pill right next to 37号!
-      const gx = Math.max(12, Math.min(865, px - 42));
-      const gy = Math.max(58, py - 52);
+      const gx = Math.max(12, Math.min(856, px - 45));
+      const gy = Math.max(58, py - 54);
       const depthM = ((p.y - 92) * 0.082).toFixed(1);
-      ctx.fillStyle = 'rgba(9, 18, 29, 0.86)';
-      ctx.fillRect(gx, gy, 86, 20);
-      ctx.fillStyle = state.oxygen < 28 ? '#f97316' : '#38bdf8';
-      ctx.fillRect(gx + 3, gy + 14, Math.round(80 * (state.oxygen / 100)), 3);
-      ctx.fillStyle = '#e0f2fe';
+      const oxPulse = Math.sin(state.time * 6.5) > 0;
+      ctx.fillStyle = oxLow ? 'rgba(38, 12, 16, 0.92)' : 'rgba(9, 18, 29, 0.86)';
+      ctx.fillRect(gx, gy, 92, 20);
+      if (oxLow) {
+        ctx.fillStyle = oxPulse ? '#ef4444' : '#f97316';
+        ctx.fillRect(gx, gy, 2, 2); ctx.fillRect(gx + 90, gy, 2, 2);
+        ctx.fillRect(gx, gy + 18, 2, 2); ctx.fillRect(gx + 90, gy + 18, 2, 2);
+      }
+      ctx.fillStyle = oxLow ? (oxPulse ? '#ef4444' : '#f97316') : (state.oxygen < 35 ? '#f97316' : '#38bdf8');
+      ctx.fillRect(gx + 3, gy + 14, Math.round(86 * (state.oxygen / 100)), 3);
+      ctx.fillStyle = oxLow ? '#fecaca' : '#e0f2fe';
       ctx.font = 'bold 10px "Inter", monospace';
       ctx.textAlign = 'left';
       ctx.fillText(`O₂ ${Math.round(state.oxygen)}% ${depthM}m`, gx + 4, gy + 11);
+      if (oxLow) {
+        const wx = Math.max(12, Math.min(808, px - 70));
+        const wy = Math.max(36, gy - 20);
+        ctx.fillStyle = 'rgba(127, 29, 29, 0.90)';
+        ctx.fillRect(wx, wy, 140, 17);
+        ctx.fillStyle = '#fef2f2';
+        ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚠ 低氧！贴近巨蚌或上浮', wx + 70, wy + 12);
+      }
     }
 
     // --- RENDER ACT 2: 5-LAYER OCEAN + PURE 0° 3-TIER ATOLL ---
@@ -5884,7 +5914,7 @@ window.V5_RPG_ASSETS = {
         ctx.beginPath(); ctx.moveTo(rx - 22, ry); ctx.lineTo(rx + 22, ry); ctx.moveTo(rx, ry - 22); ctx.lineTo(rx, ry + 22); ctx.stroke();
 
         // Handcrafted riveted plaque positioned cleanly ABOVE the bottom pocket bar (y=414..452)
-        const bx = 240, by = 414, bw = 480, bh = 38;
+        const bx = 205, by = 414, bw = 550, bh = 38;
         ctx.fillStyle = '#151c24'; ctx.fillRect(bx, by, bw, bh);
         ctx.fillStyle = isLocked ? '#34d399' : '#d9a441';
         ctx.fillRect(bx, by, 4, 4); ctx.fillRect(bx + bw - 4, by, 4, 4);
@@ -5892,7 +5922,7 @@ window.V5_RPG_ASSETS = {
         ctx.fillStyle = isLocked ? '#6ee7b7' : '#fef3c7';
         ctx.font = 'bold 13px "Inter", "Noto Sans SC", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(isLocked ? '🎯 弱点已锁定！立即按 [E] 或点击画面发射破甲弹！' : '准星压住【蒸汽轮机舱】时按 [E] 或点击画面发射破甲弹！', 480, by + 23);
+        ctx.fillText(isLocked ? '🎯 弱点已锁定！按 [E] / 点击发射（[Esc] 取消）' : '准星压住【蒸汽轮机舱】时按 [E] / 点击发射（[Esc] 取消）', 480, by + 23);
       }
     }
 
@@ -5968,6 +5998,29 @@ window.V5_RPG_ASSETS = {
         // Subtle dashed steel deck mount pad showing where a planter pot can be built
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
         ctx.strokeRect(geo.planterX + 4, deckY - 4, 38, 4);
+      }
+      if (sb.hullCols < 4) {
+        // Pure 0° riveted steel expansion flange & pulsing weld marker on bow bulkhead
+        const bx = geo.cabinX0 + geo.cols * 128 - 4;
+        const bob = Math.round(Math.sin(state.time * 3.2) * 2);
+        const pulseA = 0.55 + 0.35 * Math.abs(Math.sin(state.time * 3.8));
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(bx, deckY - 14, 14, 14);
+        ctx.fillStyle = `rgba(251, 191, 36, ${pulseA.toFixed(2)})`;
+        ctx.fillRect(bx + 2, deckY - 12, 3, 3);
+        ctx.fillRect(bx + 9, deckY - 12, 3, 3);
+        ctx.fillRect(bx + 2, deckY - 5, 3, 3);
+        ctx.fillRect(bx + 9, deckY - 5, 3, 3);
+        const px = bx - 54, py = deckY - 44 + bob;
+        ctx.fillStyle = 'rgba(17, 24, 33, 0.88)';
+        ctx.fillRect(px, py, 122, 20);
+        ctx.fillStyle = '#d9a441';
+        ctx.fillRect(px, py, 2, 2); ctx.fillRect(px + 120, py, 2, 2);
+        ctx.fillRect(px, py + 18, 2, 2); ctx.fillRect(px + 120, py + 18, 2, 2);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🔧 船首可扩建第4舱', px + 61, py + 14);
       }
       if (IMAGES.propBunk2) ctx.drawImage(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height);
       if (IMAGES.propDistStove) ctx.drawImage(IMAGES.propDistStove, geo.distX, floorY - IMAGES.propDistStove.height);
@@ -6483,7 +6536,9 @@ window.V5_RPG_ASSETS = {
         else if (k === 'g' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'album' ? closeModal() : openModal('album'); }
         else if (k === 'o' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'settings' ? closeModal() : openModal('settings'); }
         else if (e.key === 'Escape') {
-          if (state.activeSpatialContainer) closeSpatialContainer();
+          if (state.cannonAim && state.cannonAim.active) { state.cannonAim.active = false; }
+          else if (state.fishingGame && state.fishingGame.active) { state.fishingGame.active = false; state.player.mode = 'ground'; }
+          else if (state.activeSpatialContainer) closeSpatialContainer();
           else if (state.modalOpen) closeModal();
           else if (state.cgPlayer.open) document.getElementById('skipCgBtn').click();
           else if (state.dialogue.open) {
@@ -6528,6 +6583,10 @@ window.V5_RPG_ASSETS = {
 
     // Android WebView hardware Back navigation hook & automated test API
     window.__handleAndroidBack = function () {
+      if (state.cannonAim && state.cannonAim.active) {
+        state.cannonAim.active = false;
+        return 'CANNON_AIM_CLOSED';
+      }
       if (state.fishingGame && state.fishingGame.active) {
         state.fishingGame.active = false;
         state.player.mode = 'ground';
