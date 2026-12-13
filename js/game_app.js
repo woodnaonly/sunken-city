@@ -214,6 +214,18 @@
         farSea: '#256c8a', midSea: '#1c5b78', nearSea: '#13465f', subTop: 'rgba(22, 98, 126, 0.44)',
         foam: 'rgba(224, 242, 254, 0.58)', landmark: 'sunken_viaduct'
       },
+      floating_farm: {
+        name: '白沙浮耕礁养殖带',
+        skyTop: '#24667b', skyBot: '#8ec7bd',
+        farSea: '#26808a', midSea: '#1b6d78', nearSea: '#12535e', subTop: 'rgba(20, 128, 134, 0.42)',
+        foam: 'rgba(236, 254, 255, 0.65)', landmark: 'floating_farms'
+      },
+      oil_derrick: {
+        name: '断折钻井油带',
+        skyTop: '#261e1d', skyBot: '#6b4734',
+        farSea: '#2c3034', midSea: '#20252a', nearSea: '#14181d', subTop: 'rgba(30, 32, 34, 0.62)',
+        foam: 'rgba(251, 191, 36, 0.34)', landmark: 'oil_derricks'
+      },
       atoll_bay: {
         name: '锈锚环礁避风港湾',
         skyTop: '#243546', skyBot: '#7a6f64',
@@ -284,8 +296,8 @@
       { id: 'shallows',  name: '微光浅滩沉郊', x: 138, y: 186, theme: 'shallows',     rewardItem: 'scrap',   rewardQty: 2, bonusCredits: 12, lore: '旧世高架桥墩半淹在碧蓝浅海里，漂浮着成片可拆解的铆接钢板。' },
       { id: 'atoll',     name: '锈锚环礁大本营', x: 232, y: 238, theme: 'atoll_bay', isAtoll: true, rewardItem: 'water', rewardQty: 1, bonusCredits: 0, lore: '废钢与塑料浮筒铆接而成的海上避风港，阿琳的杂货铺与鲁伯的船坞就在这里。' },
       { id: 'battle',    name: '西外海战区残骸', x: 345, y: 142, theme: 'battle_oil',   rewardItem: 'circuit', rewardQty: 1, bonusCredits: 24, lore: '两伙海盗黑吃黑留下的浮油残骸带，散落着完好的旧世电路模块。' },
-      { id: 'farm_isle', name: '白沙浮耕礁',     x: 432, y: 252, theme: 'shallows',     rewardItem: 'seeds',   rewardQty: 1, bonusCredits: 18, lore: '漂浮耕农用废油桶搭建的无土浅礁，常有耐盐菜种与黑泥土随潮漂流。' },
-      { id: 'oil_belt',  name: '断折钻井油带',   x: 496, y: 122, theme: 'battle_oil',   rewardItem: 'filter',  rewardQty: 1, bonusCredits: 28, lore: '锈蚀的海上钻井平台斜插在油污浪谷中，工业铜网滤芯在这里俯拾皆是。' },
+      { id: 'farm_isle', name: '白沙浮耕礁',     x: 432, y: 252, theme: 'floating_farm',     rewardItem: 'seeds',   rewardQty: 1, bonusCredits: 18, lore: '漂浮耕农用废油桶搭建的无土浅礁，常有耐盐菜种与黑泥土随潮漂流。' },
+      { id: 'oil_belt',  name: '断折钻井油带',   x: 496, y: 122, theme: 'oil_derrick',   rewardItem: 'filter',  rewardQty: 1, bonusCredits: 28, lore: '锈蚀的海上钻井平台斜插在油污浪谷中，工业铜网滤芯在这里俯拾皆是。' },
       { id: 'abyss',     name: '寂静沉城海沟',   x: 595, y: 196, theme: 'sunken_abyss', rewardItem: 'chart',   rewardQty: 1, bonusCredits: 40, lore: '旧纪元大教堂尖塔与无线电铁塔刺出深蓝海面，海沟深处闪着幽蓝荧光。' }
     ];
 
@@ -3821,6 +3833,56 @@
             ctx.fillStyle = `rgba(125, 211, 252, ${(pulse * 0.6).toFixed(2)})`;
             ctx.fillRect(sx + 86, horizonY - 52, 10, 14);
           }
+        } else if (th.landmark === 'floating_farms') {
+          // Pure 0° floating plastic-pontoon aquaculture terraces + spinning white wind-vane turbines
+          const fOff = -Math.floor((scrollX * 0.17) % 380);
+          for (let fx = fOff; fx < 1020; fx += 380) {
+            // Plastic pontoon deck + steel greenhouse ribs
+            ctx.fillStyle = '#1e5563';
+            ctx.fillRect(fx + 36, horizonY - 14, 152, 14);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fillRect(fx + 40, horizonY - 6, 144, 4);
+            ctx.fillStyle = '#2c6b78';
+            ctx.fillRect(fx + 48, horizonY - 38, 92, 24);
+            ctx.fillStyle = '#6ee7b7';
+            ctx.fillRect(fx + 54, horizonY - 24, 80, 7);
+            // Tall slender steel wind turbine mast + spinning blades
+            const tx = fx + 230, ty = horizonY - 108;
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(tx - 2, ty, 4, 108);
+            const ang = state.time * 1.4 + fx * 0.01;
+            ctx.strokeStyle = '#f1f5f9';
+            ctx.lineWidth = 2;
+            for (let b = 0; b < 3; b++) {
+              const a = ang + (b * Math.PI * 2) / 3;
+              ctx.beginPath();
+              ctx.moveTo(tx, ty);
+              ctx.lineTo(tx + Math.cos(a) * 26, ty + Math.sin(a) * 26);
+              ctx.stroke();
+            }
+          }
+        } else if (th.landmark === 'oil_derricks') {
+          // Leaning rusted 0° offshore oil derrick lattice towers + flickering gas-flare flames
+          const oOff = -Math.floor((scrollX * 0.16) % 420);
+          for (let ox = oOff; ox < 1040; ox += 420) {
+            ctx.fillStyle = '#241c1b';
+            ctx.fillRect(ox + 64, horizonY - 48, 118, 12);
+            ctx.fillRect(ox + 76, horizonY - 36, 12, 36);
+            ctx.fillRect(ox + 158, horizonY - 36, 12, 36);
+            // Tall lattice derrick tower
+            ctx.fillRect(ox + 98, horizonY - 144, 6, 96);
+            ctx.fillRect(ox + 132, horizonY - 144, 6, 96);
+            for (let ly = horizonY - 134; ly < horizonY - 52; ly += 18) {
+              ctx.fillRect(ox + 100, ly, 36, 3);
+            }
+            // Flickering orange gas-flare stack on right side of rig
+            ctx.fillRect(ox + 168, horizonY - 104, 4, 56);
+            const fl = 0.65 + 0.35 * Math.sin(state.time * 9.5 + ox * 0.03);
+            ctx.fillStyle = `rgba(249, 115, 22, ${fl.toFixed(2)})`;
+            ctx.fillRect(ox + 166, horizonY - 116, 9, 12);
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(ox + 168, horizonY - 112, 5, 6);
+          }
         }
       }
 
@@ -3992,6 +4054,17 @@
           ctx.fillRect(jx, LAB_1F_Y - 26, 6, 26);
           ctx.fillStyle = '#f59e0b';
           ctx.fillRect(jx, LAB_1F_Y - 24, 6, 5);
+          if (state.flags.labDoorUnlocked) {
+            const bobX = Math.round(Math.sin(state.time * 5.2) * 4);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+            ctx.fillRect(jx - 62 + bobX, LAB_1F_Y - 64, 78, 20);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(jx - 62 + bobX, LAB_1F_Y - 64, 3, 3);
+            ctx.fillRect(jx + 13 + bobX, LAB_1F_Y - 47, 3, 3);
+            ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('跳海逃生 →', jx - 23 + bobX, LAB_1F_Y - 50);
+          }
           ctx.fillStyle = '#ef4444';
           ctx.fillRect(jx + 1, LAB_1F_Y - 29, 4, 3);
           // Rising cliff-face storm spray droplets
