@@ -1870,6 +1870,8 @@ window.V5_RPG_ASSETS = {
             mapX: Math.round(state.starterBoat.mapX),
             mapY: Math.round(state.starterBoat.mapY),
             regionThemeKey: state.starterBoat.regionThemeKey,
+            regionLabel: state.starterBoat.regionLabel || '',
+            _nextWaterMin: state.starterBoat._nextWaterMin || 0,
             exploredPoints: state.starterBoat.exploredPoints.slice(-24),
             discoveredLandmarks: Array.isArray(state.starterBoat.discoveredLandmarks) ? state.starterBoat.discoveredLandmarks.slice(0, 12) : ['shallows', 'atoll', 'battle']
           }
@@ -1900,7 +1902,9 @@ window.V5_RPG_ASSETS = {
         return;
       }
       const segName = SEGMENT_LABELS[data.segment] || '海上航程';
-      lbl.textContent = `▶ 继续航程 · 第${data.dayCount || 1}天`;
+      lbl.textContent = `▶ 继续航程 · ${segName}`;
+      const dayBadge = btn.querySelector('span:last-child');
+      if (dayBadge) dayBadge.textContent = `第${data.dayCount || 1}天`;
       btn.title = `上次停靠：${segName}`;
       btn.classList.remove('hidden');
     }
@@ -2472,7 +2476,7 @@ window.V5_RPG_ASSETS = {
             <canvas id="seaChartInteractiveCv" width="680" height="300" class="pixel-img w-full max-w-[740px] h-auto rounded cursor-crosshair shadow-xl"></canvas>
           </div>
           <div id="chartFooterStrip" class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-100/85 mt-1.5 px-1">
-            <span id="chartAnchorStatus">⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || '微光浅滩沉舰'}</b> · ${(sb.targetMapX !== null && sb.targetMapY !== null) ? `正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>` : '锚泊待命'}</span>
+            <span id="chartAnchorStatus">⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · ${(sb.targetMapX !== null && sb.targetMapY !== null) ? `正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>` : '锚泊待命'}</span>
             <span id="chartHoverDetail" class="text-slate-300">悬停海域标记查看情报 · 首探新海域奖水币与稀缺物资</span>
           </div>
         `;
@@ -2517,7 +2521,7 @@ window.V5_RPG_ASSETS = {
           document.getElementById('chartCoordHint').textContent = `已设定航向 → ${sb.targetLabel}`;
           const anchorEl = document.getElementById('chartAnchorStatus');
           if (anchorEl) {
-            anchorEl.innerHTML = `⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || '微光浅滩沉舰'}</b> · 正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>`;
+            anchorEl.innerHTML = `⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · 正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>`;
           }
         });
         return;
@@ -4172,11 +4176,14 @@ window.V5_RPG_ASSETS = {
             if (d < bestD) { bestD = d; nearest = lm; }
           });
           sb.regionThemeKey = nearest.theme;
+          sb.regionLabel = nearest.name;
           if (!Array.isArray(sb.discoveredLandmarks)) sb.discoveredLandmarks = ['shallows', 'atoll', 'battle'];
           const nearEnough = bestD <= 46;
           if (nearEnough && !sb.discoveredLandmarks.includes(nearest.id)) {
             sb.discoveredLandmarks.push(nearest.id);
-            if (nearest.bonusCredits > 0) state.credits += nearest.bonusCredits;
+            const allClearedNow = sb.discoveredLandmarks.length >= SEA_MAP_LANDMARKS.length;
+            const totalBonus = (nearest.bonusCredits || 0) + (allClearedNow ? 80 : 0);
+            if (totalBonus > 0) state.credits += totalBonus;
             if (nearest.rewardItem) {
               if (!addItemToSlots(state.pocket, nearest.rewardItem, nearest.rewardQty || 1)) {
                 addItemToSlots(state.shipHoldSlots, nearest.rewardItem, nearest.rewardQty || 1);
@@ -4185,10 +4192,23 @@ window.V5_RPG_ASSETS = {
             Sound.critLoot();
             renderBottomPocketBar();
             const rwName = nearest.rewardItem && ITEMS_DB[nearest.rewardItem] ? ITEMS_DB[nearest.rewardItem].name : '';
-            showLootToast(nearest.rewardItem || 'chart', `首航发现【${nearest.name}】！+${rwName}${nearest.bonusCredits ? ' · +🪙' + nearest.bonusCredits : ''}`);
-            startDialogue([
-              { speaker: state.heroId === 'xiaoxi' ? '小汐' : '三七', bust: state.heroId === 'xiaoxi' ? 0 : 2, text: `【新海域破雾】抵达${nearest.name}！${nearest.lore} 已顺手打捞到 ${rwName} 与 ${nearest.bonusCredits} 水币！` }
-            ]);
+            showLootToast(
+              nearest.rewardItem || 'chart',
+              allClearedNow
+                ? `🏆 六大海域全破雾！发现【${nearest.name}】+${rwName} · +🪙${totalBonus}`
+                : `首航发现【${nearest.name}】！+${rwName}${totalBonus ? ' · +🪙' + totalBonus : ''}`
+            );
+            const arrivalLines = [
+              { speaker: state.heroId === 'xiaoxi' ? '小汐' : '三七', bust: state.heroId === 'xiaoxi' ? 0 : 2, text: `【新海域破雾】抵达${nearest.name}！${nearest.lore} 已顺手打捞到 ${rwName} 与 ${nearest.bonusCredits || 0} 水币！` }
+            ];
+            if (allClearedNow) {
+              arrivalLines.push({
+                speaker: state.heroId === 'xiaoxi' ? '三七' : '小汐',
+                bust: state.heroId === 'xiaoxi' ? 2 : 0,
+                text: '整张迷雾海图的六大海域全都探明了！额外结算 🪙80 远航探索奖金——整片汪洋现在都是咱俩的航道！'
+              });
+            }
+            startDialogue(arrivalLines);
           } else {
             Sound.loot();
             showLootToast('chart', `已破雾抵达：${sb.targetLabel}`);
