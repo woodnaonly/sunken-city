@@ -1709,11 +1709,36 @@
             <span id="chartCoordHint" class="text-sky-300">${statusNote || (canSail ? '点击海图任意海域设定航向' : '点击海图将直接切入双人起始船起航')}</span>
           </div>
           <div class="relative w-full flex justify-center">
-            <canvas id="seaChartInteractiveCv" width="680" height="312" class="pixel-img w-full max-w-[740px] h-auto rounded cursor-crosshair shadow-xl"></canvas>
+            <canvas id="seaChartInteractiveCv" width="680" height="300" class="pixel-img w-full max-w-[740px] h-auto rounded cursor-crosshair shadow-xl"></canvas>
+          </div>
+          <div id="chartFooterStrip" class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-100/85 mt-1.5 px-1">
+            <span>⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || '微光浅滩沉舰'}</b> · ${sb.sailing ? `正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>` : '锚泊待命'}</span>
+            <span id="chartHoverDetail" class="text-slate-300">悬停海域标记查看情报 · 首探新海域奖水币与稀缺物资</span>
           </div>
         `;
         const mapCv = wrap.querySelector('#seaChartInteractiveCv');
         drawInteractiveSeaChart(mapCv);
+        const hoverDetailEl = wrap.querySelector('#chartHoverDetail');
+        mapCv.addEventListener('mousemove', (e) => {
+          if (!hoverDetailEl) return;
+          const r = mapCv.getBoundingClientRect();
+          const mx = ((e.clientX - r.left) / r.width) * 680;
+          const my = ((e.clientY - r.top) / r.height) * 300;
+          let hit = null;
+          for (const lm of SEA_MAP_LANDMARKS) {
+            if (Math.hypot(mx - lm.x, my - lm.y) <= 38) { hit = lm; break; }
+          }
+          if (hit) {
+            const known = discList.includes(hit.id);
+            hoverDetailEl.textContent = known
+              ? `✅ 已探明：${hit.name} · ${hit.hint || '可在此海域停泊探索并放艇打捞'}`
+              : `🌫 未探索迷雾海域（约 ${Math.round(Math.hypot(hit.x - sb.mapX, hit.y - sb.mapY) / 12)} 海里）· 点击起航破雾`;
+            hoverDetailEl.className = known ? 'text-emerald-300 font-medium' : 'text-amber-300';
+          } else {
+            hoverDetailEl.textContent = '悬停海域标记查看情报 · 首探新海域奖水币与稀缺物资';
+            hoverDetailEl.className = 'text-slate-300';
+          }
+        });
 
         mapCv.addEventListener('click', (e) => {
           const r = mapCv.getBoundingClientRect();
@@ -1774,7 +1799,7 @@
 
       if (state.modalView === 'album') {
         wrap.innerHTML = `
-          <div class="text-xs text-amber-200 font-semibold mb-2">📷 320×180 实时动态像素 CG 相册（AI构图参考 → 44色像素网格重绘 → 代码实时驱动雨丝/气泡/热汤蒸汽/火光动效）</div>
+          <div class="text-xs text-amber-200 font-semibold mb-2">📷 航海剧情画册（已解锁 ${STORY_CGS.filter((c) => c.unlocked).length}/${STORY_CGS.length} 幕 · 点击任意插画重温动态过场）</div>
           <div class="grid grid-cols-3 gap-2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
             ${STORY_CGS.map((cg, i) => `
               <button type="button" data-cg-idx="${i}" class="album-cg-btn pixel-slot rounded p-1.5 text-left flex flex-col gap-1">
@@ -2004,6 +2029,7 @@
       closeModal();
       closeSpatialContainer();
       state.nearPrompt = null;
+      state.fishingGame.active = false;
       state.cannonAim.active = false;
       state.cannonFlight.active = false;
       state.sleepAnim.active = false;
@@ -4223,10 +4249,20 @@
       }
 
       // 4B) SUNKEN RIVETED WATERPROOF SUPPLY CAPSULES ON CORAL LEDGES (Pure 0° Pixel Capsule + Blinking Beacon)
-      DIVE_CACHES.forEach((dc) => {
+      DIVE_CACHES.forEach((dc, dIdx) => {
         if (dc.used) return;
         const sx = Math.round(dc.x - cx), sy = Math.round(dc.y - cy);
         if (sx < -60 || sx > 1020) return;
+        // Upward sonar bubble trail beckoning divers down from upper canyon
+        for (let b = 0; b < 5; b++) {
+          const prog = (state.time * 0.34 + b * 0.2 + dIdx * 0.13) % 1;
+          const by = Math.round(sy - 20 - prog * 190);
+          const bx = Math.round(sx + Math.sin(state.time * 2.8 + b * 1.7 + dIdx) * 6);
+          if (by > 70 && by < 530) {
+            ctx.fillStyle = b === 0 ? `rgba(253, 224, 71, ${(0.55 * (1 - prog)).toFixed(2)})` : `rgba(125, 211, 252, ${(0.52 * (1 - prog)).toFixed(2)})`;
+            ctx.fillRect(bx, by, b % 2 ? 2 : 3, b % 2 ? 2 : 3);
+          }
+        }
         const pulse = 0.45 + Math.sin(state.time * 4.8 + dc.x) * 0.3;
         const hg = ctx.createRadialGradient(sx, sy - 12, 2, sx, sy - 12, 34);
         hg.addColorStop(0, `rgba(251, 191, 36, ${pulse.toFixed(2)})`);
@@ -4709,7 +4745,24 @@
         });
         if (IMAGES.tileLadder) ctx.drawImage(IMAGES.tileLadder, 252 - 20, 162, 40, 294);
 
+        // Subtle boiler-pipe steam puffs drifting inside the humid steel brig
+        for (let sp = 0; sp < 6; sp++) {
+          const prog = (state.time * 0.42 + sp * 0.17) % 1;
+          const ox = sp % 2 === 0 ? 488 : 614;
+          const oy = (sp % 2 === 0 ? 248 : 262) + swayY;
+          const px = Math.round(ox + prog * 18 + Math.sin(state.time * 2 + sp) * 4);
+          const py = Math.round(oy - prog * 28);
+          const sz = Math.round(4 + prog * 7);
+          ctx.fillStyle = `rgba(203, 213, 225, ${(0.18 * (1 - prog)).toFixed(2)})`;
+          ctx.fillRect(px, py, sz, Math.max(3, Math.round(sz * 0.7)));
+        }
         if (!state.flags.freedSanqiFromBrig && IMAGES.sanqiCaged) {
+          const lf = 0.78 + Math.sin(state.time * 7.4) * 0.14 + Math.cos(state.time * 13.1) * 0.08;
+          const lg = ctx.createRadialGradient(772, 416 + swayY, 6, 772, 416 + swayY, 74);
+          lg.addColorStop(0, `rgba(251, 191, 36, ${(0.28 * lf).toFixed(2)})`);
+          lg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+          ctx.fillStyle = lg;
+          ctx.fillRect(696, 340 + swayY, 152, 152);
           const breathH = Math.round(68 * (1 + Math.sin(state.time * 2.5) * 0.015));
           ctx.drawImage(IMAGES.sanqiCaged, 742, 452 - breathH + swayY, 58, breathH);
         }
@@ -5375,7 +5428,7 @@
       if (state.titleOpen) { startPrologueSequence(); return; }
       if (state.cgPlayer.open) { advanceCgOverlay(); return; }
       if (state.modalOpen || state.sleepAnim.active) return;
-      if (state.fishingGame.active) { resolveFishingReelStrike(); return; }
+      if (state.fishingGame.active) { if (state.segment === 'seg2_homeland') { resolveFishingReelStrike(); return; } state.fishingGame.active = false; }
       if (state.cannonAim.active) { fireNavalCannonAtTarget(); return; }
       if (state.dialogue.open) { advanceDialogue(); return; }
       if (state.nearPrompt && typeof state.nearPrompt.onTrigger === 'function') {
