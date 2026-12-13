@@ -748,7 +748,8 @@
       info.slots.forEach((slot, idx) => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'pixel-slot w-11 h-11 rounded relative flex items-center justify-center';
+        btn.className = 'w-11 h-11 rounded relative flex items-center justify-center transition';
+        btn.style.cssText = 'background:rgba(10,17,26,0.86);box-shadow:inset 0 1px 4px rgba(0,0,0,0.88),0 1px 0 rgba(255,255,255,0.07);';
         if (slot && ITEMS_DB[slot.id]) {
           const item = ITEMS_DB[slot.id];
           btn.title = `${item.name} x${slot.qty}（点击拿入下方随身栏）`;
@@ -781,11 +782,11 @@
 
       if (state.activeSpatialContainer === 'skiff_box' && state.segment === 'seg2_homeland') {
         anchorX = (state.skiff.x - 62) - state.cameraX;
-        anchorY = SEA_MAIN_Y - 82;
+        anchorY = SEA_MAIN_Y - 122;
         if (!state.skiff.aboard || Math.abs(state.skiff.localX - (-62)) > 65) { closeSpatialContainer(); return; }
       } else if (state.activeSpatialContainer === 'skiff_bucket' && state.segment === 'seg2_homeland') {
         anchorX = state.skiff.x - state.cameraX;
-        anchorY = SEA_MAIN_Y - 82;
+        anchorY = SEA_MAIN_Y - 122;
         if (!state.skiff.aboard || Math.abs(state.skiff.localX - 0) > 65) { closeSpatialContainer(); return; }
       } else if (state.activeSpatialContainer === 'ship_locker' && state.segment === 'mothership') {
         const geo = getStarterBoatGeometry();
@@ -1808,7 +1809,7 @@
               </div>
             </div>
             <div class="pixel-slot rounded p-3">
-              <div class="text-amber-200 font-bold mb-2">⚡ 章节直达试玩（方便逐项查验本次6大深度优化）</div>
+              <div class="text-amber-200 font-bold mb-2">⚡ 章节直达与快速试玩（自由重温全六幕与双人起始船）</div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <button type="button" data-mjump="title" class="mjump-btn pixel-pill py-2 rounded">开始界面+动态像素序幕</button>
                 <button type="button" data-mjump="seg1_lab" class="mjump-btn pixel-pill py-2 rounded">1-1A 双梯实验室+跳海弧线</button>
@@ -2648,7 +2649,7 @@
             triggerPirateApproach();
           }
 
-          const canDockBackToMother = sk.fromMothership && sk.x <= 560;
+          const canDockBackToMother = sk.fromMothership && sk.x <= 595;
           state.nearPrompt = {
             worldX: p.x, worldY: p.y - 88,
             label: canDockBackToMother
@@ -4353,6 +4354,17 @@
           ctx.drawImage(IMAGES.shipTileBow, mbX + 316, mbDeckY - 24, 118, 126);
           if (IMAGES.propOpenHelm) ctx.drawImage(IMAGES.propOpenHelm, mbX + 278, mbDeckY - 38, 27, 38);
           drawHeroSprite(IMAGES.sanqi, 8, mbX + 260, mbDeckY, 1, 0.76, false, 1.1, true);
+          // Subtle riveted beacon tag over anchored Starter Boat so player knows left-docking returns aboard
+          const tagX = Math.max(76, mbX + 245);
+          const tagY = mbDeckY - 94;
+          ctx.fillStyle = 'rgba(13, 19, 28, 0.84)';
+          ctx.fillRect(tagX - 68, tagY, 136, 17);
+          ctx.fillStyle = '#d9a441';
+          ctx.fillRect(tagX - 68, tagY, 2, 2); ctx.fillRect(tagX + 66, tagY, 2, 2);
+          ctx.fillStyle = '#fde68a';
+          ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('⚓ 双人起始船（左靠返航）', tagX, tagY + 12);
         }
       }
 
