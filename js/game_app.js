@@ -1462,9 +1462,9 @@
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
             <div class="sm:col-span-5 pixel-slot rounded p-3 flex flex-col items-center">
               <div class="flex gap-1.5 mb-2">
-                <button type="button" data-char-pick="xiaoxi" class="char-pick-btn pixel-pill ${d.id==='xiaoxi'?'active':''} px-2.5 py-1 rounded text-xs">小汐</button>
-                <button type="button" data-char-pick="sanqi" class="char-pick-btn pixel-pill ${d.id==='sanqi'?'active':''} px-2.5 py-1 rounded text-xs">37号/三七</button>
-                <button type="button" data-char-pick="luber" class="char-pick-btn pixel-pill ${d.id==='luber'?'active':''} px-2.5 py-1 rounded text-xs">环礁鲁伯</button>
+                <button type="button" data-char-pick="xiaoxi" class="char-pick-btn whitespace-nowrap pixel-pill ${d.id==='xiaoxi'?'active':''} px-2.5 py-1 rounded text-xs">小汐</button>
+                <button type="button" data-char-pick="sanqi" class="char-pick-btn whitespace-nowrap pixel-pill ${d.id==='sanqi'?'active':''} px-2.5 py-1 rounded text-xs">37号/三七</button>
+                <button type="button" data-char-pick="luber" class="char-pick-btn whitespace-nowrap pixel-pill ${d.id==='luber'?'active':''} px-2.5 py-1 rounded text-xs">环礁鲁伯</button>
               </div>
               <div class="relative h-[205px] w-full flex items-end justify-center">
                 <canvas id="modalFullPortraitCv" width="200" height="320" class="smooth-img h-[198px] w-auto"></canvas>
@@ -1498,7 +1498,7 @@
               <div class="flex flex-wrap gap-1.5">
                 ${d.equips.map((eq) => `<span class="pixel-slot px-2 py-1 rounded text-[11px] text-amber-100">⚙️ ${eq}</span>`).join('')}
               </div>
-              <div class="pixel-slot rounded px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+              <div id="dossierVoyageFooter" class="pixel-slot rounded px-2 py-1.5 flex flex-nowrap items-center justify-between gap-1.5 text-[10px] sm:text-[11px] whitespace-nowrap text-slate-300">
                 <span>🪙 水币 <b class="text-amber-200">${state.credits}</b></span>
                 <span>⚓ 打捞 <b class="text-sky-300">${state.flags.seg2SalvagedCount || 0}</b></span>
                 <span>🎣 渔获 <b class="text-emerald-300">${state.flags.seg2FishedCount || 0}</b></span>
@@ -1993,6 +1993,32 @@
         state.fishSchools = [
           { id: 'fs1', x: 840,  itemId: 'snapper', used: false },
           { id: 'fs2', x: 1410, itemId: 'snapper', used: false }
+        ];
+        return;
+      }
+      if (regionTheme === 'floating_farm') {
+        state.floatingLoots = [
+          { id: 'fl1', spriteCol: 0, itemId: 'seeds',  x: 680,  used: false, name: '漂浮活性菜种箱' },
+          { id: 'fl2', spriteCol: 0, itemId: 'soil',   x: 990,  used: false, name: '密封黑泥土浮桶' },
+          { id: 'fl3', spriteCol: 0, itemId: 'water',  x: 1320, used: false, name: '过滤雨水塑料桶' },
+          { id: 'fl4', spriteCol: 1, itemId: 'scrap',  x: 1640, used: false, name: '浮耕架铆接废钢' }
+        ];
+        state.fishSchools = [
+          { id: 'fs1', x: 840,  itemId: 'bass',    used: false },
+          { id: 'fs2', x: 1480, itemId: 'snapper', used: false }
+        ];
+        return;
+      }
+      if (regionTheme === 'oil_derrick') {
+        state.floatingLoots = [
+          { id: 'fl1', spriteCol: 4, itemId: 'filter',  x: 680,  used: false, name: '工业铜网滤芯箱' },
+          { id: 'fl2', spriteCol: 3, itemId: 'circuit', x: 980,  used: false, name: '钻井控制电路匣' },
+          { id: 'fl3', spriteCol: 1, itemId: 'scrap',   x: 1310, used: false, name: '重型平台废钢板' },
+          { id: 'fl4', spriteCol: 4, itemId: 'shell',   x: 1630, used: false, name: '防爆黄铜弹药筒' }
+        ];
+        state.fishSchools = [
+          { id: 'fs1', x: 840,  itemId: 'snapper', used: false },
+          { id: 'fs2', x: 1470, itemId: 'snapper', used: false }
         ];
         return;
       }
@@ -2563,6 +2589,7 @@
             onTrigger: () => {
               dc.used = true;
               addItemToSlots(state.pocket, dc.itemId, 1);
+              state.oxygen = Math.min(100, (state.oxygen || 0) + 18);
               Sound.critLoot();
               renderBottomPocketBar();
               for (let bi = 0; bi < 10; bi++) {
@@ -4746,6 +4773,23 @@
           const zOff = Math.round((t * 14) % 18);
           ctx.fillText('z', bedX + 74, bedY - 4 - zOff);
           ctx.fillText('Z', bedX + 84, bedY - 14 - zOff);
+        }
+      }
+
+      // Warm amber overhead string-light halos at dusk/night along Tier 2 Atoll Market
+      if (state.clockMinutes >= 1080 || state.clockMinutes < 360) {
+        for (let lx = 2860; lx <= 3660; lx += 100) {
+          const sx = Math.round(lx - state.cameraX);
+          if (sx < -40 || sx > 1000) continue;
+          const ly = ATOLL_T2_Y - 122;
+          const flick = 0.78 + 0.22 * Math.sin(state.time * 4.5 + lx * 0.05);
+          const lg = ctx.createRadialGradient(sx, ly, 2, sx, ly, 28);
+          lg.addColorStop(0, `rgba(253, 224, 71, ${(0.38 * flick).toFixed(2)})`);
+          lg.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = lg;
+          ctx.fillRect(sx - 28, ly - 28, 56, 56);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(sx - 1, ly - 1, 3, 3);
         }
       }
 
