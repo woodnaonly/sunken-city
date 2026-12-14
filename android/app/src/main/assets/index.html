@@ -2230,8 +2230,17 @@ window.V5_RPG_ASSETS = {
             </div>
             <div class="sm:col-span-7 flex flex-col gap-2 pr-1">
               <div>
-                <h3 class="text-base font-bold text-amber-200 leading-tight">${d.name}</h3>
-                <div class="text-[11px] text-sky-300 mt-0.5">${d.subtitle}</div>
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 class="text-base font-bold text-amber-200 leading-tight">${d.name}</h3>
+                    <div class="text-[11px] text-sky-300 mt-0.5">${d.subtitle}</div>
+                  </div>
+                  ${(state.segment === 'mothership' && (d.id === 'xiaoxi' || d.id === 'sanqi'))
+                    ? (state.heroId === d.id
+                      ? '<span class="shrink-0 pixel-slot px-2 py-1 rounded text-[10px] text-emerald-300 font-semibold whitespace-nowrap">● 当前操控中</span>'
+                      : '<button type="button" id="btnDossierSwitchHero" class="shrink-0 pixel-pill px-2.5 py-1 rounded text-[11px] text-amber-200 font-semibold whitespace-nowrap">🔄 切换操控</button>')
+                    : ''}
+                </div>
                 <p class="text-xs text-slate-300 leading-relaxed mt-1">${d.bio}</p>
               </div>
               <div class="grid grid-cols-2 gap-3 pixel-slot rounded p-2.5 text-xs" style="column-gap:16px;row-gap:8px;">
@@ -2278,6 +2287,13 @@ window.V5_RPG_ASSETS = {
         wrap.querySelectorAll('.char-pick-btn').forEach((b) => {
           b.addEventListener('click', () => { state.dossierCharId = b.dataset.charPick; Sound.talk(); renderModalContent(); });
         });
+        const swBtn = document.getElementById('btnDossierSwitchHero');
+        if (swBtn) {
+          swBtn.addEventListener('click', () => {
+            switchStarterBoatHero(d.id);
+            renderModalContent();
+          });
+        }
         return;
       }
 
@@ -4221,7 +4237,7 @@ window.V5_RPG_ASSETS = {
           };
         } else if (nearLad && p.mode === 'ground' && state.flags.rivalPirateAttacked) {
           state.nearPrompt = {
-            worldX: brigLad.x, worldY: p.y - 88, label: '[W] 爬舱口铁梯上瓦片火炮甲板',
+            worldX: brigLad.x, worldY: p.y - 88, label: '[W / E] 爬舱口铁梯上瓦片火炮甲板',
             onTrigger: () => { p.mode = 'climb'; p.x = brigLad.x; p.y = 430; }
           };
         }
@@ -6154,14 +6170,19 @@ window.V5_RPG_ASSETS = {
         drawHeroSprite(IMAGES.xiaoxi, f, p.x, p.y + swayY, p.face, 1, isClimb, 0.2, !p.moving && p.actionTimer <= 0);
 
         // Caged Sanqi ambient callout bubble & riveted Brig Objective Plaque (y=54..80)
-        if (!state.flags.freedSanqiFromBrig) {
-          const callMsg = state.flags.enemyPirateBurning ? '小汐！趁乱快帮我撬锁！' : '小汐…先上甲板轰瘫敌舰！';
+        const brigMet = Boolean(state.flags.met37InBrig);
+        const brigDone = Boolean(state.flags.freedSanqiFromBrig);
+        const brigReady = Boolean(state.flags.enemyPirateBurning) && !brigDone;
+        if (!brigDone) {
+          const callMsg = !brigMet
+            ? '喂…这边铁笼里有人！'
+            : (brigReady ? '趁乱快帮我撬开铁笼！' : '先上甲板轰瘫黑烟团炮艇！');
           const cbX = 762, cbY = 326 + swayY + Math.round(Math.sin(state.time * 2.6) * 1.5);
           ctx.fillStyle = 'rgba(15, 22, 31, 0.88)';
           ctx.fillRect(cbX - 78, cbY - 18, 156, 20);
-          ctx.fillStyle = state.flags.enemyPirateBurning ? '#34d399' : '#f59e0b';
+          ctx.fillStyle = brigReady ? '#34d399' : (brigMet ? '#f59e0b' : '#38bdf8');
           ctx.fillRect(cbX - 78, cbY - 18, 2, 2); ctx.fillRect(cbX + 76, cbY - 18, 2, 2);
-          ctx.fillStyle = state.flags.enemyPirateBurning ? '#a7f3d0' : '#fde68a';
+          ctx.fillStyle = brigReady ? '#a7f3d0' : (brigMet ? '#fde68a' : '#bae6fd');
           ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(callMsg, cbX, cbY - 4);
@@ -6169,18 +6190,18 @@ window.V5_RPG_ASSETS = {
         const bpx = 280, bpy = 54, bpw = 400, bph = 26;
         ctx.fillStyle = 'rgba(15, 22, 31, 0.88)';
         ctx.fillRect(bpx, bpy, bpw, bph);
-        const brigDone = state.flags.freedSanqiFromBrig;
-        const brigReady = state.flags.enemyPirateBurning && !brigDone;
-        ctx.fillStyle = brigDone ? '#34d399' : (brigReady ? '#fbbf24' : '#f97316');
+        ctx.fillStyle = brigDone ? '#34d399' : (brigReady ? '#fbbf24' : (brigMet ? '#f97316' : '#38bdf8'));
         ctx.fillRect(bpx, bpy, 3, 3); ctx.fillRect(bpx + bpw - 3, bpy, 3, 3);
         ctx.fillRect(bpx, bpy + bph - 3, 3, 3); ctx.fillRect(bpx + bpw - 3, bpy + bph - 3, 3, 3);
-        ctx.fillStyle = brigDone ? '#6ee7b7' : (brigReady ? '#fef08a' : '#fde68a');
+        ctx.fillStyle = brigDone ? '#6ee7b7' : (brigReady ? '#fef08a' : (brigMet ? '#fde68a' : '#e0f2fe'));
         ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(
           brigDone
-            ? '✅ 三七已救出！爬梯上甲板向船尾吊艇撤离'
-            : (brigReady ? '🔑 敌舰已起火！快去右舷铁笼按 [E] 撬锁救出三七' : '🔥 爬梯上甲板轰瘫敌舰，再趁乱回底舱撬锁救三七'),
+            ? '✅ 三七已救出！爬梯上甲板去船尾按 [E] 割缆夺船'
+            : (brigReady
+              ? '🔑 敌舰已起火！快去右舷铁笼按 [E] 撬锁救出三七'
+              : (brigMet ? '🔥 黑烟团来袭！爬左舷铁梯上甲板装弹轰瘫敌舰' : '💬 向右走到铁笼前按 [E]，与被关押的少年对话')),
           bpx + bpw / 2,
           bpy + 17
         );
