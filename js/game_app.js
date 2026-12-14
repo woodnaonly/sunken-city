@@ -1296,6 +1296,7 @@
     }
 
     function openTitleScreen() {
+      if (state._cliffJumpTimer) { clearTimeout(state._cliffJumpTimer); state._cliffJumpTimer = null; }
       closeDialogue();
       closeModal();
       closeSpatialContainer();
@@ -1895,7 +1896,7 @@
           </div>
           <div id="chartFooterStrip" class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-100/85 mt-1.5 px-1">
             <div class="flex items-center gap-2">
-              <span id="chartAnchorStatus">⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · ${(sb.targetMapX !== null && sb.targetMapY !== null) ? `正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>` : '锚泊待命'}</span>
+              <span id="chartAnchorStatus">⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · ${(sb.targetMapX !== null && sb.targetMapY !== null) ? `正驶向 <b class="text-sky-300">${sb.targetLabel}</b>（约 ${Math.max(1, Math.round(Math.hypot(sb.targetMapX - sb.mapX, sb.targetMapY - sb.mapY) / 12))} 海里）` : '锚泊待命'}</span>
               <button id="btnChartStopAnchor" type="button" class="${(sb.targetMapX !== null && sb.targetMapY !== null) ? '' : 'hidden '}pixel-pill px-2 py-0.5 rounded text-[10px] text-amber-200">⚓ 就地抛锚</button>
             </div>
             <span id="chartHoverDetail" class="text-slate-300">悬停海域标记查看情报 · 首探新海域奖水币与稀缺物资</span>
@@ -1915,9 +1916,11 @@
           }
           if (hit) {
             const known = discList.includes(hit.id);
+            const nm = Math.max(1, Math.round(Math.hypot(hit.x - sb.mapX, hit.y - sb.mapY) / 12));
+            const rwTag = hit.bonusCredits ? ` · 首航奖🪙${hit.bonusCredits}+物资` : '';
             hoverDetailEl.textContent = known
-              ? `✅ 已探明：${hit.name} · ${hit.lore || '可在此海域停泊探索并放艇打捞'}`
-              : `🌫 未探索迷雾海域（约 ${Math.round(Math.hypot(hit.x - sb.mapX, hit.y - sb.mapY) / 12)} 海里）· 点击起航破雾`;
+              ? `✅ ${hit.name}（约 ${nm} 海里）· ${hit.lore || '可停泊探索并放艇打捞'}`
+              : `🌫 未探索迷雾海域（约 ${nm} 海里${rwTag}）· 点击起航破雾`;
             hoverDetailEl.className = known ? 'text-emerald-300 font-medium' : 'text-amber-300';
           } else {
             hoverDetailEl.textContent = '悬停海域标记查看情报 · 首探新海域奖水币与稀缺物资';
@@ -1945,7 +1948,8 @@
           document.getElementById('chartCoordHint').textContent = `已设定航向 → ${sb.targetLabel}`;
           const anchorEl = document.getElementById('chartAnchorStatus');
           if (anchorEl) {
-            anchorEl.innerHTML = `⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · 正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>`;
+            const remNm = Math.max(1, Math.round(Math.hypot(sb.targetMapX - sb.mapX, sb.targetMapY - sb.mapY) / 12));
+            anchorEl.innerHTML = `⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · 正驶向 <b class="text-sky-300">${sb.targetLabel}</b>（约 ${remNm} 海里）`;
           }
           const stopBtn = wrap.querySelector('#btnChartStopAnchor');
           if (stopBtn) stopBtn.classList.remove('hidden');
@@ -2324,6 +2328,7 @@
     }
 
     function jumpToChapter(key) {
+      if (state._cliffJumpTimer) { clearTimeout(state._cliffJumpTimer); state._cliffJumpTimer = null; }
       const lt = document.getElementById('lootToast');
       if (lt) lt.classList.add('hidden');
       closeDialogue();
@@ -2671,8 +2676,11 @@
               alpha: 1.0
             });
           }
-          setTimeout(() => {
+          if (state._cliffJumpTimer) { clearTimeout(state._cliffJumpTimer); state._cliffJumpTimer = null; }
+          state._cliffJumpTimer = setTimeout(() => {
+            state._cliffJumpTimer = null;
             p._splashed = false;
+            if (state.segment !== 'seg1_lab' || state.titleOpen) return;
             playTransitionCurtain('纵身跃入暴风夜海 · 潜入水下珊瑚峡谷 (深度 0m → 48m)', 750, () => {
               jumpToChapter('seg1_dive');
               saveGameProgress();
@@ -4284,50 +4292,60 @@
             onTrigger: () => {
               const nScrap = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap') + countItemInSlots(state.skiffCargoSlots, 'scrap');
               const nCirc = countItemInSlots(state.pocket, 'circuit') + countItemInSlots(state.shipHoldSlots, 'circuit') + countItemInSlots(state.skiffCargoSlots, 'circuit');
-              const nBass = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass');
+              const nFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass')
+                + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') + countItemInSlots(state.skiffFishSlots, 'snapper');
               const canFilter = nScrap >= 2 && nCirc >= 1;
-              const canJerky = nBass >= 1;
+              const canJerky = nFish >= 1;
               const canChart = nScrap >= 3;
+              const storeCrafted = (id, qty) => {
+                let d = addItemToPocketOrHold(id, qty);
+                if (!d && addItemToSlots(state.skiffCargoSlots, id, qty)) d = 'skiff';
+                return d;
+              };
+              const refundCrafted = (id, qty) => {
+                if (!addItemToPocketOrHold(id, qty)) addItemToSlots(state.skiffCargoSlots, id, qty);
+              };
               startDialogue(
-                [{ speaker: '三七', bust: 2, text: `第4舱段的【废钢精密合成台】就绪（当前废钢:${nScrap} 电路:${nCirc} 海鲈鱼:${nBass}），要加工哪件物资？` }],
+                [{ speaker: '三七', bust: 2, text: `第4舱段的【废钢精密合成台】就绪（当前废钢:${nScrap} 电路:${nCirc} 鲜鱼:${nFish}），要加工哪件物资？` }],
                 [
                   {
                     label: `${canFilter ? '✅' : '🔒'} 合成【铜网净水滤芯】(耗 2废钢 + 1旧电路，售价24水币)`,
                     onPick: () => {
                       if (nScrap >= 2 && nCirc >= 1) {
                         consumeFromPocketOrHold('scrap', 2); consumeFromPocketOrHold('circuit', 1);
-                        const dest = addItemToPocketOrHold('filter', 1);
+                        const dest = storeCrafted('filter', 1);
                         if (!dest) {
-                          addItemToPocketOrHold('scrap', 2); addItemToPocketOrHold('circuit', 1);
+                          refundCrafted('scrap', 2); refundCrafted('circuit', 1);
                           Sound.alarm(); renderBottomPocketBar();
-                          showLootToast('filter', '随身栏与主船铁柜均已满，请先整理物资！');
+                          showLootToast('filter', '随身栏、主船铁柜与小船货箱均已满！');
                           return;
                         }
                         Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
-                        showLootToast('filter', dest === 'hold' ? '+1 (合成净水滤芯·已存主船铁柜)' : '+1 (合成净水滤芯)');
+                        showLootToast('filter', dest === 'hold' ? '+1 (合成净水滤芯·已存主船铁柜)' : (dest === 'skiff' ? '+1 (合成净水滤芯·已存小船货箱)' : '+1 (合成净水滤芯)'));
                       } else showLootToast('craft_lack', '材料不足：需 2废钢 + 1旧世电路');
                     }
                   },
                   {
-                    label: `${canJerky ? '✅' : '🔒'} 快烘【晒制咸鱼干×2】(耗 1银鳞海鲈鱼)`,
+                    label: `${canJerky ? '✅' : '🔒'} 快烘【晒制咸鱼干×2】(耗 1条海鲈鱼或红鲷鱼)`,
                     onPick: () => {
-                      if (nBass >= 1) {
-                        let fromSkiff = false;
-                        if (!consumeFromPocketOrHold('bass', 1)) {
-                          if (!consumeItemFromSlots(state.skiffFishSlots, 'bass', 1)) return;
-                          fromSkiff = true;
-                        }
-                        const dest = addItemToPocketOrHold('jerky', 2);
+                      if (nFish >= 1) {
+                        let usedFishId = null, fromSkiff = false;
+                        if (consumeFromPocketOrHold('bass', 1)) usedFishId = 'bass';
+                        else if (consumeItemFromSlots(state.skiffFishSlots, 'bass', 1)) { usedFishId = 'bass'; fromSkiff = true; }
+                        else if (consumeFromPocketOrHold('snapper', 1)) usedFishId = 'snapper';
+                        else if (consumeItemFromSlots(state.skiffFishSlots, 'snapper', 1)) { usedFishId = 'snapper'; fromSkiff = true; }
+                        if (!usedFishId) return;
+                        const dest = storeCrafted('jerky', 2);
                         if (!dest) {
-                          if (fromSkiff) addItemToSlots(state.skiffFishSlots, 'bass', 1);
-                          else addItemToPocketOrHold('bass', 1);
+                          if (fromSkiff) addItemToSlots(state.skiffFishSlots, usedFishId, 1);
+                          else refundCrafted(usedFishId, 1);
                           Sound.alarm(); renderBottomPocketBar();
-                          showLootToast('jerky', '随身栏与主船铁柜均已满，请先整理物资！');
+                          showLootToast('jerky', '随身栏、主船铁柜与小船货箱均已满！');
                           return;
                         }
                         Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
-                        showLootToast('jerky', dest === 'hold' ? '+2 (烘制咸鱼干·已存主船铁柜)' : '+2 (引擎余热烘制咸鱼干)');
-                      } else showLootToast('craft_lack', '材料不足：需 1条银鳞海鲈鱼');
+                        showLootToast('jerky', dest === 'hold' ? '+2 (烘制咸鱼干·已存主船铁柜)' : (dest === 'skiff' ? '+2 (烘制咸鱼干·已存小船货箱)' : '+2 (引擎余热烘制咸鱼干)'));
+                      } else showLootToast('craft_lack', '材料不足：需 1条鲜鱼（海鲈鱼/红鲷鱼）');
                     }
                   },
                   {
@@ -4335,15 +4353,15 @@
                     onPick: () => {
                       if (nScrap >= 3) {
                         consumeFromPocketOrHold('scrap', 3);
-                        const dest = addItemToPocketOrHold('chart', 1);
+                        const dest = storeCrafted('chart', 1);
                         if (!dest) {
-                          addItemToPocketOrHold('scrap', 3);
+                          refundCrafted('scrap', 3);
                           Sound.alarm(); renderBottomPocketBar();
-                          showLootToast('chart', '随身栏与主船铁柜均已满，请先整理物资！');
+                          showLootToast('chart', '随身栏、主船铁柜与小船货箱均已满！');
                           return;
                         }
                         Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
-                        showLootToast('chart', dest === 'hold' ? '+1 (锻造海图筒·已存主船铁柜)' : '+1 (锻造防水海图筒)');
+                        showLootToast('chart', dest === 'hold' ? '+1 (锻造海图筒·已存主船铁柜)' : (dest === 'skiff' ? '+1 (锻造海图筒·已存小船货箱)' : '+1 (锻造防水海图筒)'));
                       } else showLootToast('craft_lack', '材料不足：需 3块铆接废钢板');
                     }
                   }
