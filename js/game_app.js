@@ -837,7 +837,7 @@
 
     function renderBottomPocketBar() {
       const bar = document.getElementById('bottomPocketBar');
-      if (state.titleOpen || state.cgPlayer.open || state.dialogue.open || state.modalOpen || state.cannonAim.active || state.sleepAnim.active) {
+      if (state.titleOpen || state.cgPlayer.open || state.dialogue.open || state.modalOpen || state.cannonAim.active || state.sleepAnim.active || state.fishingGame.active || state.player.mode === 'cliff_jump') {
         bar.classList.add('hidden');
         return;
       }
@@ -2791,6 +2791,7 @@
               p.vx = 148;
               p.vy = -215;
               p._splashed = false;
+              renderBottomPocketBar();
               Sound.climb();
             }
           }
@@ -3169,6 +3170,7 @@
                 state.fishingGame.cursor = 0.12;
                 state.fishingGame.dir = 1;
                 state.fishingGame.speed = nearFishSchool.itemId === 'snapper' ? 1.56 : 1.32;
+                renderBottomPocketBar();
                 Sound.splash();
               }
             };
@@ -5089,17 +5091,42 @@
       });
 
       // 5) AUTHENTIC BIOLUMINESCENT GIANT CLAM & TUBE-CORAL OXYGEN BUBBLE VENTS!
-      CLAM_VENTS.forEach((v) => {
+      CLAM_VENTS.forEach((v, vIdx) => {
         const vx = Math.round(v.x - cx), vy = Math.round(v.y - cy);
         if (vx < -140 || vx > 1050) return;
-        // Soft cyan bioluminescent underwater glow
-        const cg = ctx.createRadialGradient(vx, vy - 18, 6, vx, vy - 18, 72);
-        cg.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
+        const nearClam = Math.hypot(state.player.x - v.x, state.player.y - (v.y - 24)) < 94;
+        const glowPulse = nearClam ? (0.48 + 0.16 * Math.sin(state.time * 6.0)) : (0.28 + 0.08 * Math.sin(state.time * 2.6 + vIdx));
+        const glowRad = nearClam ? 86 : 72;
+        const cg = ctx.createRadialGradient(vx, vy - 18, 6, vx, vy - 18, glowRad);
+        cg.addColorStop(0, `rgba(56, 189, 248, ${glowPulse.toFixed(2)})`);
         cg.addColorStop(1, 'rgba(56, 189, 248, 0)');
         ctx.fillStyle = cg;
-        ctx.fillRect(vx - 72, vy - 90, 144, 144);
+        ctx.fillRect(vx - glowRad, vy - 18 - glowRad, glowRad * 2, glowRad * 2);
         if (IMAGES.clamBubbleVent) {
           ctx.drawImage(IMAGES.clamBubbleVent, vx - 59, vy - 56, 118, 67);
+        }
+        // Rising pixel O2 bubble column above each giant clam
+        const bCount = nearClam ? 6 : 4;
+        for (let bi = 0; bi < bCount; bi++) {
+          const prog = (state.time * (nearClam ? 0.62 : 0.38) + bi / bCount + vIdx * 0.17) % 1;
+          const bx = Math.round(vx + Math.sin(state.time * 3.4 + bi * 1.9 + vIdx) * 14);
+          const by = Math.round(vy - 34 - prog * 96);
+          const ba = (0.82 * (1 - prog)).toFixed(2);
+          const bsz = (bi % 2 === 0) ? 3 : 2;
+          ctx.fillStyle = `rgba(186, 242, 255, ${ba})`;
+          ctx.fillRect(bx, by, bsz, bsz);
+        }
+        if (nearClam && state.oxygen < 99.5) {
+          const tagY = vy - 72 + Math.round(Math.sin(state.time * 5.0) * 2);
+          ctx.fillStyle = 'rgba(8, 28, 42, 0.88)';
+          ctx.fillRect(vx - 38, tagY - 12, 76, 16);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(vx - 38, tagY - 12, 2, 2); ctx.fillRect(vx + 36, tagY - 12, 2, 2);
+          ctx.fillRect(vx - 38, tagY + 2, 2, 2); ctx.fillRect(vx + 36, tagY + 2, 2, 2);
+          ctx.fillStyle = '#7dd3fc';
+          ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('O₂ 快速充能', vx, tagY);
         }
       });
 
@@ -6027,6 +6054,17 @@
         const rx = targetX + Math.sin(state.cannonAim.reticlePhase) * 82;
         const ry = targetY + Math.cos(state.cannonAim.reticlePhase * 1.3) * 14;
         const isLocked = Math.abs(rx - targetX) <= 38 && Math.abs(ry - targetY) <= 26;
+        // Pixel-dotted parabolic aiming arc from harpoon cannon muzzle to live reticle
+        const muzzleX = 415 - state.cameraX, muzzleY = PIRATE_DECK_Y - 46;
+        const arcShift = (state.time * 2.2) % 1;
+        for (let step = 1; step <= 11; step++) {
+          const t = Math.min(0.98, (step - 0.5 + arcShift * 0.45) / 11.5);
+          const ax = Math.round(muzzleX + (rx - muzzleX) * t);
+          const ay = Math.round(muzzleY + (ry - muzzleY) * t - Math.sin(t * Math.PI) * 74);
+          const dotAlpha = (0.35 + 0.55 * Math.sin(t * Math.PI)).toFixed(2);
+          ctx.fillStyle = isLocked ? `rgba(52, 211, 153, ${dotAlpha})` : `rgba(251, 191, 36, ${dotAlpha})`;
+          ctx.fillRect(ax - 2, ay - 2, 4, 4);
+        }
         ctx.strokeStyle = isLocked ? '#34d399' : '#ef4444';
         ctx.lineWidth = isLocked ? 2.5 : 2;
         ctx.beginPath(); ctx.arc(rx, ry, 16, 0, Math.PI * 2); ctx.stroke();
@@ -6540,6 +6578,7 @@
       if (!fg.active) return;
       fg.active = false;
       state.player.mode = 'ground';
+      renderBottomPocketBar();
       const school = fg.school;
       fg.school = null;
       if (!school) return;
@@ -6811,15 +6850,15 @@
         else if (k === 'w' || e.key === 'ArrowUp') { state.keys.up = true; e.preventDefault(); }
         else if (k === 's' || e.key === 'ArrowDown') { state.keys.down = true; e.preventDefault(); }
         else if (k === 'e' || e.key === ' ') { e.preventDefault(); handlePrimaryInteract(); }
-        else if (k === 'c' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'character' ? closeModal() : openModal('character'); }
-        else if (k === 'b' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'bag' ? closeModal() : openModal('bag'); }
-        else if (k === 'm' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'chart' ? closeModal() : openModal('chart'); }
-        else if (k === 'j' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'journal' ? closeModal() : openModal('journal'); }
-        else if (k === 'g' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'album' ? closeModal() : openModal('album'); }
-        else if (k === 'o' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'settings' ? closeModal() : openModal('settings'); }
+        else if (k === 'c' && !state.titleOpen && !state.cgPlayer.open && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active && state.player.mode !== 'cliff_jump') { e.preventDefault(); state.modalOpen && state.modalView === 'character' ? closeModal() : openModal('character'); }
+        else if (k === 'b' && !state.titleOpen && !state.cgPlayer.open && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active && state.player.mode !== 'cliff_jump') { e.preventDefault(); state.modalOpen && state.modalView === 'bag' ? closeModal() : openModal('bag'); }
+        else if (k === 'm' && !state.titleOpen && !state.cgPlayer.open && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active && state.player.mode !== 'cliff_jump') { e.preventDefault(); state.modalOpen && state.modalView === 'chart' ? closeModal() : openModal('chart'); }
+        else if (k === 'j' && !state.titleOpen && !state.cgPlayer.open && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active && state.player.mode !== 'cliff_jump') { e.preventDefault(); state.modalOpen && state.modalView === 'journal' ? closeModal() : openModal('journal'); }
+        else if (k === 'g' && !state.titleOpen && !state.cgPlayer.open && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active && state.player.mode !== 'cliff_jump') { e.preventDefault(); state.modalOpen && state.modalView === 'album' ? closeModal() : openModal('album'); }
+        else if (k === 'o' && !state.titleOpen && !state.cgPlayer.open && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active && state.player.mode !== 'cliff_jump') { e.preventDefault(); state.modalOpen && state.modalView === 'settings' ? closeModal() : openModal('settings'); }
         else if (e.key === 'Escape') {
           if (state.cannonAim && state.cannonAim.active) { state.cannonAim.active = false; renderBottomPocketBar(); }
-          else if (state.fishingGame && state.fishingGame.active) { state.fishingGame.active = false; state.player.mode = 'ground'; }
+          else if (state.fishingGame && state.fishingGame.active) { state.fishingGame.active = false; state.player.mode = 'ground'; renderBottomPocketBar(); }
           else if (state.activeSpatialContainer) closeSpatialContainer();
           else if (state.modalOpen) closeModal();
           else if (state.cgPlayer.open) document.getElementById('skipCgBtn').click();
@@ -6833,7 +6872,7 @@
         } else if (state.dialogue.open && state.dialogue.choices && ['1', '2', '3', '4', '5'].includes(k)) {
           const ch = state.dialogue.choices[parseInt(k, 10) - 1];
           if (ch) { Sound.talk(); closeDialogue(); if (typeof ch.onPick === 'function') ch.onPick(); }
-        } else if (!state.titleOpen && !state.cgPlayer.open && !state.modalOpen && !state.dialogue.open && !state.sleepAnim.active && !state.fishingGame.active && !state.cannonAim.active && /^[1-8]$/.test(k)) {
+        } else if (!state.titleOpen && !state.cgPlayer.open && !state.modalOpen && !state.dialogue.open && !state.sleepAnim.active && !state.fishingGame.active && !state.cannonAim.active && state.player.mode !== 'cliff_jump' && /^[1-8]$/.test(k)) {
           const slotIdx = parseInt(k, 10) - 1;
           const slotBtns = document.querySelectorAll('#bottomPocketBar button');
           if (slotBtns[slotIdx]) {
@@ -6885,6 +6924,7 @@
       if (state.fishingGame && state.fishingGame.active) {
         state.fishingGame.active = false;
         state.player.mode = 'ground';
+        renderBottomPocketBar();
         return 'FISHING_CLOSED';
       }
       if (state.activeSpatialContainer) {
