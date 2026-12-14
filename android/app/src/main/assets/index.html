@@ -5023,8 +5023,8 @@ window.V5_RPG_ASSETS = {
             worldX: geo.distX + 42, worldY: geo.lowerFloorY - 78,
             label: distillReady ? '[E] 蒸馏炉灶（取冷凝淡水 / 鲜鱼熬热汤）' : '[E] 蒸馏炉灶（鲜鱼熬热汤 · 冷凝水蓄积中）',
             onTrigger: () => {
-              const hasFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass')
-                + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') + countItemInSlots(state.skiffFishSlots, 'snapper') > 0;
+              const hasFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass') + countItemInSlots(state.skiffCargoSlots, 'bass')
+                + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') + countItemInSlots(state.skiffFishSlots, 'snapper') + countItemInSlots(state.skiffCargoSlots, 'snapper') > 0;
               const doCookSoup = () => {
                 let usedFishId = null;
                 let usedFromSkiff = false;
@@ -5041,7 +5041,7 @@ window.V5_RPG_ASSETS = {
                 } else {
                   if (usedFishId) {
                     if (usedFromSkiff) addItemToSlots(state.skiffFishSlots, usedFishId, 1);
-                    else addItemToPocketOrHold(usedFishId, 1);
+                    else if (!addItemToPocketOrHold(usedFishId, 1)) addItemToSlots(state.skiffCargoSlots, usedFishId, 1);
                   }
                   showLootToast('soup', '随身栏、小船货箱与主船铁柜均已满！');
                 }
@@ -5084,8 +5084,8 @@ window.V5_RPG_ASSETS = {
             onTrigger: () => {
               const nScrap = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap') + countItemInSlots(state.skiffCargoSlots, 'scrap');
               const nCirc = countItemInSlots(state.pocket, 'circuit') + countItemInSlots(state.shipHoldSlots, 'circuit') + countItemInSlots(state.skiffCargoSlots, 'circuit');
-              const nFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass')
-                + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') + countItemInSlots(state.skiffFishSlots, 'snapper');
+              const nFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass') + countItemInSlots(state.skiffCargoSlots, 'bass')
+                + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') + countItemInSlots(state.skiffFishSlots, 'snapper') + countItemInSlots(state.skiffCargoSlots, 'snapper');
               const canFilter = nScrap >= 2 && nCirc >= 1;
               const canJerky = nFish >= 1;
               const canChart = nScrap >= 3;
@@ -6815,15 +6815,7 @@ window.V5_RPG_ASSETS = {
         }
       }
 
-      if (state.flags.enemyPirateBurning) {
-        for (let si = 0; si < 6; si++) {
-          const age = (state.time * 0.9 + si * 0.35) % 2.1;
-          const smX = ex + 125 + age * 26 + Math.sin(si + state.time) * 6;
-          const smY = ey + 72 - age * 52;
-          ctx.fillStyle = `rgba(20, 22, 26, ${Math.max(0, 0.55 - age * 0.24)})`;
-          ctx.beginPath(); ctx.arc(smX, smY, 11 + age * 10, 0, Math.PI * 2); ctx.fill();
-        }
-      }
+
 
       const deckBob = Math.round(Math.sin(state.time * 2.3) * 2);
       const deckY = PIRATE_DECK_Y + deckBob; // 366: 100% Razor-Flat 0° Walkable Tile Baseline!
@@ -6840,6 +6832,11 @@ window.V5_RPG_ASSETS = {
         ctx.stroke();
         ctx.drawImage(IMAGES.shipTileStern, escX, escDeckY - 48, 96, 135);
         ctx.drawImage(IMAGES.shipTileBow, escX + 94, escDeckY - 19, 92, 98);
+        // Pure 0° horizontal waterline foam streaks beneath moored escape workboat
+        const escLap = Math.round(Math.sin(state.time * 3.1) * 3);
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.48)';
+        ctx.fillRect(escX + 10 + escLap, escDeckY + 72, 76, 2);
+        ctx.fillRect(escX + 98 - escLap, escDeckY + 73, 74, 2);
       }
 
       // ASSEMBLE WALKABLE PIRATE IRONCLAD GUN DECK 100% FROM 0° MODULAR STEEL TILES!
@@ -6865,14 +6862,14 @@ window.V5_RPG_ASSETS = {
       if (IMAGES.pirSuperstruct) {
         const supX = Math.round(712 - state.cameraX);
         ctx.drawImage(IMAGES.pirSuperstruct, supX, deckY - 134, 196, 134);
-        // Rolling black diesel smoke from twin pirate funnels!
-        for (let fi = 0; fi < 5; fi++) {
-          const age = (state.time * 1.1 + fi * 0.4) % 2.0;
-          ctx.fillStyle = `rgba(22, 24, 28, ${Math.max(0, 0.55 - age * 0.25)})`;
-          ctx.beginPath();
-          ctx.arc(supX + 86 + age * 36, deckY - 136 - age * 24, 9 + age * 8, 0, Math.PI * 2);
-          ctx.arc(supX + 132 + age * 34, deckY - 122 - age * 22, 8 + age * 7, 0, Math.PI * 2);
-          ctx.fill();
+        // Crisp pixel black diesel smoke plumes from twin pirate funnels
+        for (let fi = 0; fi < 6; fi++) {
+          const prog = (state.time * 0.52 + fi / 6) % 1;
+          const sz1 = Math.round(10 + prog * 14);
+          const sz2 = Math.round(9 + prog * 12);
+          ctx.fillStyle = `rgba(22, 26, 32, ${(0.56 * (1 - prog * 0.85)).toFixed(2)})`;
+          ctx.fillRect(Math.round(supX + 80 + prog * 70 + Math.sin(state.time * 2.5 + fi) * 4), Math.round(deckY - 140 - prog * 48), sz1, Math.round(sz1 * 0.78));
+          ctx.fillRect(Math.round(supX + 126 + prog * 66 + Math.cos(state.time * 2.2 + fi) * 4), Math.round(deckY - 126 - prog * 44), sz2, Math.round(sz2 * 0.78));
         }
       }
 
@@ -6883,14 +6880,41 @@ window.V5_RPG_ASSETS = {
       if (IMAGES.tileLadder) ctx.drawImage(IMAGES.tileLadder, hx - 15, deckY - 6, 30, 26);
 
       if (IMAGES.pirAmmo) {
-        ctx.drawImage(IMAGES.pirAmmo, Math.round(542 - state.cameraX), deckY - 44, 52, 44);
+        const amX = Math.round(542 - state.cameraX);
+        ctx.drawImage(IMAGES.pirAmmo, amX, deckY - 44, 52, 44);
+        if (!state.flags.enemyPirateBurning && !state.carryingShell) {
+          const gA = 0.55 + 0.4 * Math.sin(state.time * 6.2);
+          const bobA = Math.round(Math.sin(state.time * 4.5) * 2);
+          ctx.fillStyle = `rgba(253, 224, 71, ${gA.toFixed(2)})`;
+          ctx.fillRect(amX + 24, deckY - 56 + bobA, 4, 4);
+          ctx.fillRect(amX + 22, deckY - 52 + bobA, 8, 2);
+          ctx.fillRect(amX + 25, deckY - 50 + bobA, 2, 2);
+        }
       }
       if (IMAGES.pirCannon) {
         const recoilDx = (state.cannonFlight.active && state.cannonFlight.t < 0.14) ? 5 : 0;
-        ctx.drawImage(IMAGES.pirCannon, Math.round(388 - state.cameraX + recoilDx), deckY - 62, 92, 62);
+        const cnX = Math.round(388 - state.cameraX + recoilDx);
+        ctx.drawImage(IMAGES.pirCannon, cnX, deckY - 62, 92, 62);
+        if (state.carryingShell && !state.flags.enemyPirateBurning && !state.cannonAim.active) {
+          const gA = 0.58 + 0.38 * Math.sin(state.time * 6.8);
+          const bobC = Math.round(Math.sin(state.time * 4.8) * 2);
+          ctx.fillStyle = `rgba(52, 211, 153, ${gA.toFixed(2)})`;
+          ctx.fillRect(cnX + 44, deckY - 74 + bobC, 4, 4);
+          ctx.fillRect(cnX + 42, deckY - 70 + bobC, 8, 2);
+          ctx.fillRect(cnX + 45, deckY - 68 + bobC, 2, 2);
+        }
       }
       if (IMAGES.pirBollard) {
-        ctx.drawImage(IMAGES.pirBollard, Math.round(952 - state.cameraX), deckY - 38, 44, 38);
+        const blX = Math.round(952 - state.cameraX);
+        ctx.drawImage(IMAGES.pirBollard, blX, deckY - 38, 44, 38);
+        if (state.flags.freedSanqiFromBrig) {
+          const gA = 0.58 + 0.38 * Math.sin(state.time * 6.2);
+          const bobB = Math.round(Math.sin(state.time * 4.5) * 2);
+          ctx.fillStyle = `rgba(253, 224, 71, ${gA.toFixed(2)})`;
+          ctx.fillRect(blX + 20, deckY - 52 + bobB, 4, 4);
+          ctx.fillRect(blX + 18, deckY - 48 + bobB, 8, 2);
+          ctx.fillRect(blX + 21, deckY - 46 + bobB, 2, 2);
+        }
       }
 
       // Churning White Bow Wave Foam cutting the sea at left bow (y = deckY + 102 = 468)
