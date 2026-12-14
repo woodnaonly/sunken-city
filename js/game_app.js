@@ -711,13 +711,20 @@
     }
 
     function consumeFromPocketOrHold(itemId, qty = 1) {
-      const total = countItemInSlots(state.pocket, itemId) + (state.segment === 'mothership' ? countItemInSlots(state.shipHoldSlots, itemId) : 0);
+      const onMother = state.segment === 'mothership';
+      const total = countItemInSlots(state.pocket, itemId)
+        + (onMother ? countItemInSlots(state.shipHoldSlots, itemId) + countItemInSlots(state.skiffCargoSlots, itemId) : 0);
       if (total < qty) return false;
       let rem = qty;
       const inP = countItemInSlots(state.pocket, itemId);
       const fromP = Math.min(rem, inP);
       if (fromP > 0) { consumeItemFromSlots(state.pocket, itemId, fromP); rem -= fromP; }
-      if (rem > 0) consumeItemFromSlots(state.shipHoldSlots, itemId, rem);
+      if (rem > 0 && onMother) {
+        const inH = countItemInSlots(state.shipHoldSlots, itemId);
+        const fromH = Math.min(rem, inH);
+        if (fromH > 0) { consumeItemFromSlots(state.shipHoldSlots, itemId, fromH); rem -= fromH; }
+      }
+      if (rem > 0 && onMother) consumeItemFromSlots(state.skiffCargoSlots, itemId, rem);
       renderBottomPocketBar();
       return true;
     }
@@ -4054,8 +4061,8 @@
       // 4) Tactile RPG Proximity Prompts on the Starter Boat (Zero Cluttering Permanent Labels!)
       if (p.mode === 'ground') {
         const onUpper = Math.abs(p.y - geo.upperDeckY) < 14;
-        const scrapTotal = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap');
-        const soilTotal = countItemInSlots(state.pocket, 'soil') + countItemInSlots(state.shipHoldSlots, 'soil');
+        const scrapTotal = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap') + countItemInSlots(state.skiffCargoSlots, 'scrap');
+        const soilTotal = countItemInSlots(state.pocket, 'soil') + countItemInSlots(state.shipHoldSlots, 'soil') + countItemInSlots(state.skiffCargoSlots, 'soil');
 
         if (onUpper && p.x <= geo.cabinX0 + 18) {
           const atAtollHere = Math.hypot(sb.mapX - 232, sb.mapY - 238) < 34;
@@ -4184,33 +4191,53 @@
             onTrigger: () => {
               const hasFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass')
                 + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') + countItemInSlots(state.skiffFishSlots, 'snapper') > 0;
-              if (hasFish) {
+              const doCookSoup = () => {
                 let usedFishId = null;
                 let usedFromSkiff = false;
                 if (consumeFromPocketOrHold('bass', 1)) usedFishId = 'bass';
                 else if (consumeItemFromSlots(state.skiffFishSlots, 'bass', 1)) { usedFishId = 'bass'; usedFromSkiff = true; }
                 else if (consumeFromPocketOrHold('snapper', 1)) usedFishId = 'snapper';
                 else if (consumeItemFromSlots(state.skiffFishSlots, 'snapper', 1)) { usedFishId = 'snapper'; usedFromSkiff = true; }
-                const dest = usedFishId ? addItemToPocketOrHold('soup', 1) : null;
+                let dest = usedFishId ? addItemToPocketOrHold('soup', 1) : null;
+                if (!dest && usedFishId && addItemToSlots(state.skiffCargoSlots, 'soup', 1)) dest = 'skiff';
                 if (dest) {
                   Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
-                  showLootToast('soup', dest === 'pocket' ? '+1 (鲜鱼热汤装入随身栏)' : '+1 (热汤已存入主船铁柜)');
+                  const msg = dest === 'pocket' ? '+1 (鲜鱼热汤装入随身栏)' : (dest === 'hold' ? '+1 (热汤已存入主船铁柜)' : '+1 (热汤已存入小船货箱)');
+                  showLootToast('soup', msg);
                 } else {
                   if (usedFishId) {
                     if (usedFromSkiff) addItemToSlots(state.skiffFishSlots, usedFishId, 1);
                     else addItemToPocketOrHold(usedFishId, 1);
                   }
-                  showLootToast('soup', '随身栏与主船铁柜均已满！');
+                  showLootToast('soup', '随身栏、小船货箱与主船铁柜均已满！');
                 }
-              } else if (distillReady) {
-                const dest = addItemToPocketOrHold('water', 1);
+              };
+              const doCollectWater = () => {
+                let dest = addItemToPocketOrHold('water', 1);
+                if (!dest && addItemToSlots(state.skiffCargoSlots, 'water', 1)) dest = 'skiff';
                 if (dest) {
                   sb._nextWaterMin = totalNowMin + 150;
                   Sound.loot(); renderBottomPocketBar(); saveGameProgress();
-                  showLootToast('water', dest === 'pocket' ? '+1 (蒸馏淡水装入随身栏)' : '+1 (蒸馏淡水已存入主船铁柜)');
+                  const msg = dest === 'pocket' ? '+1 (蒸馏淡水装入随身栏)' : (dest === 'hold' ? '+1 (蒸馏淡水已存入主船铁柜)' : '+1 (蒸馏淡水已存入小船货箱)');
+                  showLootToast('water', msg);
                 } else {
-                  showLootToast('water', '随身栏与主船铁柜均已满！');
+                  showLootToast('water', '随身栏、小船货箱与主船铁柜均已满！');
                 }
+              };
+              if (hasFish && distillReady) {
+                const spk = state.heroId === 'sanqi' ? '三七' : '小汐';
+                const bst = state.heroId === 'sanqi' ? 2 : 0;
+                startDialogue(
+                  [{ speaker: spk, bust: bst, text: '蒸馏炉灶冷凝水已蓄满，手头也正好有鲜鱼——先做哪一项？' }],
+                  [
+                    { label: '💧 接取冷凝【纯净淡水壶】(+15体力)', onPick: doCollectWater },
+                    { label: '🍲 用1条鲜鱼熬制【热气海鲜蔬菜汤】(+55体力/+25生命)', onPick: doCookSoup }
+                  ]
+                );
+              } else if (hasFish) {
+                doCookSoup();
+              } else if (distillReady) {
+                doCollectWater();
               } else {
                 const leftM = Math.max(1, Math.ceil(sb._nextWaterMin - totalNowMin));
                 startDialogue([{ speaker: '三七', bust: 2, text: `冷凝管还在蓄水（约需游戏时间 ${leftM} 分钟，小憩或航行即满）；如果有鲜鱼可以直接熬热汤！` }]);
@@ -4221,8 +4248,8 @@
           state.nearPrompt = {
             worldX: geo.benchX + 36, worldY: geo.lowerFloorY - 78, label: '[E] 废钢精密合成台（扩建舱专属工位）',
             onTrigger: () => {
-              const nScrap = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap');
-              const nCirc = countItemInSlots(state.pocket, 'circuit') + countItemInSlots(state.shipHoldSlots, 'circuit');
+              const nScrap = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap') + countItemInSlots(state.skiffCargoSlots, 'scrap');
+              const nCirc = countItemInSlots(state.pocket, 'circuit') + countItemInSlots(state.shipHoldSlots, 'circuit') + countItemInSlots(state.skiffCargoSlots, 'circuit');
               const nBass = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass');
               const canFilter = nScrap >= 2 && nCirc >= 1;
               const canJerky = nBass >= 1;
@@ -6359,6 +6386,15 @@
         ctx.restore();
       }
 
+      if (isUnderwater && state.oxygen < 30) {
+        const lowRatio = Math.max(0, Math.min(1, (30 - state.oxygen) / 22));
+        const pulse = 0.55 + 0.45 * Math.sin(state.time * 5.2);
+        const vg = ctx.createRadialGradient(480, 270, 210, 480, 270, 520);
+        vg.addColorStop(0, 'rgba(14, 165, 233, 0)');
+        vg.addColorStop(1, `rgba(14, 165, 233, ${(lowRatio * pulse * 0.34).toFixed(3)})`);
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, 960, 540);
+      }
       if (isUnderwater && state.diveAlertFlash > 0.02) {
         ctx.fillStyle = `rgba(239, 68, 68, ${(state.diveAlertFlash * 0.28).toFixed(3)})`;
         ctx.fillRect(0, 0, 960, 540);
