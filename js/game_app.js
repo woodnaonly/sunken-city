@@ -5074,8 +5074,27 @@
         ctx.closePath();
         ctx.fill();
 
-        // Draw the Physical Surface Patrol Boat Hull!
+        // Draw the Physical Surface Patrol Boat Hull + Pure 0° Surface Wake & Under-Hull Engine Bubbles!
         if (IMAGES.patrolBoatSurf && bx > -240 && bx < 1180) {
+          const moveDir = Math.cos(state.time * pb.spd + pb.phase) >= 0 ? 1 : -1;
+          const wakeSign = -moveDir;
+          const sternX = bx + wakeSign * 86;
+          // Pure 0° flat horizontal surface wake foam streaks trailing behind moving patrol boat
+          for (let wi = 0; wi < 5; wi++) {
+            const wp = (state.time * 1.4 + wi * 0.2 + pb.phase) % 1;
+            const wx = Math.round(sternX + wakeSign * wp * 78);
+            const ww = Math.max(4, Math.round(18 * (1 - wp)));
+            ctx.fillStyle = `rgba(224, 242, 254, ${(0.58 * (1 - wp)).toFixed(2)})`;
+            ctx.fillRect(wx, Math.round(surfY + 1 + (wi % 2)), ww, 2);
+          }
+          // Under-hull propeller bubbles trailing beneath stern
+          for (let bi = 0; bi < 4; bi++) {
+            const bp = (state.time * 1.1 + bi * 0.25 + pb.phase) % 1;
+            const ubx = Math.round(sternX + wakeSign * bp * 44);
+            const uby = Math.round(surfY + 10 + Math.sin(state.time * 6 + bi) * 3 + bp * 12);
+            ctx.fillStyle = `rgba(186, 230, 253, ${(0.55 * (1 - bp)).toFixed(2)})`;
+            ctx.fillRect(ubx, uby, 2, 2);
+          }
           ctx.drawImage(IMAGES.patrolBoatSurf, bx - 108, by, 216, 121);
         }
         // Bright glowing lens hotspot right on the under-bow projector!
@@ -5263,14 +5282,52 @@
         ctx.fillRect(fx + dir * 3, fy - 2, 2, 2);
       });
 
-      // Eastern Trench Pirate Deep-Sea Trawl Net at x = 2170..2340
-      ctx.strokeStyle = 'rgba(186, 200, 216, 0.62)';
-      ctx.lineWidth = 1.5;
-      for (let ny = 140; ny < 760; ny += 24) {
-        ctx.beginPath();
-        ctx.moveTo(2175 - cx, ny - cy);
-        ctx.lineTo(2340 - cx, ny + 26 - cy);
-        ctx.stroke();
+      // Eastern Trench Pirate Deep-Sea Trawl Net at x = 2170..2340 + Cross-Mesh & Blinking Marker Strobes
+      const netX = Math.round(2175 - cx);
+      if (netX > -220 && netX < 1020) {
+        const swayNet = Math.round(Math.sin(state.time * 2.2) * 3);
+        ctx.strokeStyle = 'rgba(186, 200, 216, 0.62)';
+        ctx.lineWidth = 1.5;
+        for (let ny = 140; ny < 760; ny += 24) {
+          ctx.beginPath();
+          ctx.moveTo(netX, ny - cy);
+          ctx.lineTo(netX + 165 + swayNet, ny + 26 - cy);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
+        for (let ny = 152; ny < 760; ny += 48) {
+          ctx.beginPath();
+          ctx.moveTo(netX + 165 + swayNet, ny - cy);
+          ctx.lineTo(netX, ny + 26 - cy);
+          ctx.stroke();
+        }
+        // Blinking crimson/amber trawl-net depth marker strobes along leading cable
+        const strobeOn = Math.floor(state.time * 3.5) % 2 === 0;
+        [220, 380, 540].forEach((my) => {
+          const sy = Math.round(my - cy);
+          if (sy < 0 || sy > 540) return;
+          if (strobeOn) {
+            const sg = ctx.createRadialGradient(netX, sy, 1, netX, sy, 18);
+            sg.addColorStop(0, 'rgba(239, 68, 68, 0.52)');
+            sg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+            ctx.fillStyle = sg;
+            ctx.fillRect(netX - 18, sy - 18, 36, 36);
+          }
+          ctx.fillStyle = strobeOn ? '#fca5a5' : '#7f1d1d';
+          ctx.fillRect(netX - 2, sy - 2, 4, 4);
+        });
+        if (state.player.x > 1680) {
+          const tx = Math.min(820, Math.max(120, netX - 10));
+          const ty = Math.max(88, Math.min(430, Math.round(state.player.y - cy - 58)));
+          ctx.fillStyle = 'rgba(24, 14, 18, 0.88)';
+          ctx.fillRect(tx - 78, ty, 156, 18);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(tx - 78, ty, 2, 2); ctx.fillRect(tx + 76, ty, 2, 2);
+          ctx.fillStyle = '#fecaca';
+          ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('⚠ 海盗深海拖网区（终点）', tx, ty + 12);
+        }
       }
 
       // Rising Oxygen & Swim Bubbles
@@ -5407,7 +5464,23 @@
           }
           ctx.drawImage(IMAGES.shipTileBow, mbX + 124 + midSpan, mbDeckY - 24, 118, 126);
           if (IMAGES.propOpenHelm) ctx.drawImage(IMAGES.propOpenHelm, mbX + 86 + midSpan, mbDeckY - 38, 27, 38);
+          const mbHour = (state.clockMinutes % 1440) / 60;
+          if (mbHour >= 17.8 || mbHour < 6.5) {
+            const lx = mbX + 82 + midSpan, ly = mbDeckY - 40;
+            const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 42);
+            lg.addColorStop(0, 'rgba(253, 224, 71, 0.44)');
+            lg.addColorStop(1, 'rgba(251, 146, 60, 0)');
+            ctx.fillStyle = lg;
+            ctx.fillRect(lx - 42, ly - 42, 84, 84);
+          }
           drawHeroSprite(IMAGES.sanqi, 8, mbX + 68 + midSpan, mbDeckY, 1, 0.76, false, 1.1, true);
+          // Pure 0° horizontal waterline foam streaks beneath the anchored Starter Boat
+          const mbHullRight = mbX + 230 + midSpan;
+          for (let fx = mbX + 26; fx < mbHullRight; fx += 64) {
+            const fShift = Math.round(Math.sin(state.time * 2.5 + fx * 0.04) * 4);
+            ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+            ctx.fillRect(fx + fShift, mbDeckY + 98, Math.min(40, mbHullRight - fx), 2);
+          }
           // Subtle riveted beacon tag over anchored Starter Boat so player knows left-docking returns aboard
           const tagX = Math.max(76, mbX + 115 + Math.round(midSpan * 0.65));
           const tagY = mbDeckY - 94;
