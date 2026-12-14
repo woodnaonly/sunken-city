@@ -1710,11 +1710,14 @@
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px]">
             <span id="bagInspectBar" class="text-slate-300">悬停格子可查看物品说明，点击格子即可在【随身栏】与船舱之间转移物资。</span>
-            <button id="bagSkiffToHoldBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-emerald-300 shrink-0">一键归舱（小船→主船）</button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="bagPocketToHoldBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-amber-200 shrink-0">随身杂物归舱</button>
+              <button id="bagSkiffToHoldBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-emerald-300 shrink-0">小船一键归舱</button>
+            </div>
           </div>
         `;
         const inspectEl = wrap.querySelector('#bagInspectBar');
-        const renderMiniSlots = (containerEl, arr, targetArr, label) => {
+        const renderMiniSlots = (containerEl, arr, targetArr, label, fallbackArr = null, fallbackLabel = '') => {
           arr.forEach((s, idx) => {
             const b = document.createElement('button');
             b.type = 'button';
@@ -1730,26 +1733,55 @@
                 inspectEl.innerHTML = `<b class="text-amber-200">${it.name}</b>（🪙${it.price}）：${it.desc}`;
               });
               b.addEventListener('click', () => {
-                if (addItemToSlots(targetArr, s.id, 1)) {
+                let destLabel = label;
+                let ok = addItemToSlots(targetArr, s.id, 1);
+                if (!ok && fallbackArr) {
+                  ok = addItemToSlots(fallbackArr, s.id, 1);
+                  if (ok) destLabel = fallbackLabel;
+                }
+                if (ok) {
                   s.qty--; if (s.qty <= 0) arr[idx] = null;
                   Sound.loot();
                   renderBottomPocketBar();
                   saveGameProgress();
-                  renderModalContent(`已将 ${it.name} 移至${label}`);
+                  renderModalContent(`已将 ${it.name} 移至${destLabel}`);
                 } else {
-                  renderModalContent(`${label}已满！`);
+                  renderModalContent(`${fallbackLabel ? label + '与' + fallbackLabel : label}已满！`);
                 }
               });
             }
             containerEl.appendChild(b);
           });
         };
-        const activeOther = state.segment === 'mothership' ? state.shipHoldSlots : state.skiffCargoSlots;
-        const activeOtherName = state.segment === 'mothership' ? '主船铁柜' : '小船货箱';
-        renderMiniSlots(wrap.querySelector('#ovPocket'), state.pocket, activeOther, activeOtherName);
+        const isOnMother = state.segment === 'mothership';
+        const activeOther = isOnMother ? state.shipHoldSlots : state.skiffCargoSlots;
+        const activeOtherName = isOnMother ? '主船铁柜' : '小船货箱';
+        const fallbackOther = isOnMother ? state.skiffCargoSlots : state.shipHoldSlots;
+        const fallbackOtherName = isOnMother ? '小船货箱' : '主船铁柜';
+        renderMiniSlots(wrap.querySelector('#ovPocket'), state.pocket, activeOther, activeOtherName, fallbackOther, fallbackOtherName);
         renderMiniSlots(wrap.querySelector('#ovSkiff'), state.skiffCargoSlots, state.pocket, '随身栏');
         renderMiniSlots(wrap.querySelector('#ovSkiff'), state.skiffFishSlots, state.pocket, '随身栏');
         renderMiniSlots(wrap.querySelector('#ovHold'), state.shipHoldSlots, state.pocket, '随身栏');
+        wrap.querySelector('#bagPocketToHoldBtn').addEventListener('click', () => {
+          const keepOnPerson = new Set(['water', 'jerky', 'soup']);
+          let moved = 0;
+          for (let i = 0; i < state.pocket.length; i++) {
+            const s = state.pocket[i];
+            if (!s || keepOnPerson.has(s.id)) continue;
+            if (addItemToSlots(state.shipHoldSlots, s.id, s.qty)) {
+              moved += s.qty;
+              state.pocket[i] = null;
+            }
+          }
+          if (moved > 0) {
+            Sound.critLoot();
+            renderBottomPocketBar();
+            saveGameProgress();
+            renderModalContent(`已将随身 ${moved} 件杂物归入主船铁柜（保留饮水食物）`);
+          } else {
+            renderModalContent('随身栏暂无可归舱杂物（已保留饮水食物，或铁柜已满）');
+          }
+        });
         wrap.querySelector('#bagSkiffToHoldBtn').addEventListener('click', () => {
           let moved = 0;
           [state.skiffCargoSlots, state.skiffFishSlots].forEach((arr) => {
@@ -2562,7 +2594,9 @@
               // Electrified spill at x = 515 .. 780 blocks 1F center
               if (p.x < 512 && nx >= 512) {
                 nx = 511;
-                startDialogue([{ speaker: '实验品37号', bust: 3, text: '地面营养液带高压电！爬左边铁梯（按 W）上二层检修桥，再从二层右端铁梯爬下去。' }]);
+                state.screenShake = 4.5;
+                Sound.alarm();
+                startDialogue([{ speaker: '实验品37号', bust: 3, text: '地面营养液带高压电！爬左边铁梯（按 W / E）上二层检修桥，再从二层右端铁梯爬下去。' }]);
               } else if (p.x > 784 && nx <= 784) {
                 nx = 785;
               }
@@ -2590,14 +2624,22 @@
             state.flags.labDoorUnlocked = true;
             p.actionTimer = 0.45; p.actionFrame = 15;
             Sound.loot();
-            startDialogue([{ speaker: '实验品37号', bust: 3, text: '防爆门弹开了！顺右边铁梯（按 S）爬下一层冲出堡垒外海崖！' }]);
+            saveGameProgress();
+            startDialogue([{ speaker: '实验品37号', bust: 3, text: '防爆门弹开了！顺右边铁梯（按 S / E）爬下一层冲出堡垒外海崖！' }]);
           }
         };
       } else if (activeLad && p.mode === 'ground') {
         const onTop = Math.abs(p.y - LAB_2F_Y) < 10;
         state.nearPrompt = {
           worldX: activeLad.x, worldY: p.y - 86,
-          label: onTop ? '[S] 顺检修梯爬下一层' : '[W] 爬检修梯上二层'
+          label: onTop ? '[S / E] 顺检修梯爬下一层' : '[W / E] 爬检修梯上二层',
+          onTrigger: () => {
+            p.mode = 'climb';
+            p._lad = activeLad;
+            p.x = activeLad.x;
+            p.y = onTop ? (activeLad.yTop + 8) : (activeLad.yBot - 8);
+            Sound.climb();
+          }
         };
       }
 
