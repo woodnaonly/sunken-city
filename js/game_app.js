@@ -3297,22 +3297,26 @@
               [{ speaker: '鲁伯', bust: 4, text: intro }],
               [
                 {
-                  label: '🔧 船坞特价购入【铆接废钢板】（🪙14 · 省1水币）',
+                  label: '🔧 船坞现焊购入【铆接废钢板】（🪙14 · 扩舱急需）',
                   onPick: () => {
                     if (state.credits < 14) {
-                      showLootToast('scrap_lack', '水币不足（船坞废钢特价需 🪙14）');
+                      showLootToast('scrap_lack', '水币不足（船坞废钢需 🪙14）');
                       return;
                     }
-                    const dest = addItemToPocketOrHold('scrap', 1);
+                    let dest = '';
+                    if (addItemToSlots(state.pocket, 'scrap', 1)) dest = 'pocket';
+                    else if (addItemToSlots(state.skiffCargoSlots, 'scrap', 1)) dest = 'skiff';
+                    else if (addItemToSlots(state.shipHoldSlots, 'scrap', 1)) dest = 'hold';
                     if (!dest) {
-                      showLootToast('scrap_full', '随身栏与主船铁柜均已满！');
+                      showLootToast('scrap_full', '随身栏、小船货箱与主船铁柜均已满！');
                       return;
                     }
                     state.credits -= 14;
                     Sound.loot();
                     renderBottomPocketBar();
                     saveGameProgress();
-                    showLootToast('scrap', dest === 'hold' ? '+1 (船坞特价·已存主船铁柜)' : '+1 (船坞特价·已放入随身栏)');
+                    const msg = dest === 'hold' ? '+1 (船坞购入·已存主船铁柜)' : (dest === 'skiff' ? '+1 (船坞购入·已存小船货箱)' : '+1 (船坞购入·已放入随身栏)');
+                    showLootToast('scrap', msg);
                   }
                 },
                 {
@@ -5224,19 +5228,21 @@
         const mbX = Math.round(70 - state.cameraX);
         const mbBob = Math.round(Math.sin(state.time * 1.8) * 2);
         const mbDeckY = SEA_MAIN_Y - 98 + mbBob;
-        if (mbX > -460 && mbX < 960) {
+        const midCols = state.starterBoat.hullCols >= 4 ? 3 : 2;
+        const midSpan = midCols * 96;
+        if (mbX > -(260 + midSpan) && mbX < 960) {
           ctx.drawImage(IMAGES.shipTileStern, mbX, mbDeckY - 62, 124, 174);
-          for (let c = 0; c < 2; c++) {
+          for (let c = 0; c < midCols; c++) {
             const cx0 = mbX + 124 + c * 96;
             if (IMAGES.shipTileRail) ctx.drawImage(IMAGES.shipTileRail, cx0, mbDeckY - 19, 96, 19);
-            const wt = c === 1 ? IMAGES.shipTilePorthole : IMAGES.shipTileSteel;
+            const wt = (c % 2 === 1) ? IMAGES.shipTilePorthole : IMAGES.shipTileSteel;
             if (wt) ctx.drawImage(wt, cx0, mbDeckY, 96, 102);
           }
-          ctx.drawImage(IMAGES.shipTileBow, mbX + 316, mbDeckY - 24, 118, 126);
-          if (IMAGES.propOpenHelm) ctx.drawImage(IMAGES.propOpenHelm, mbX + 278, mbDeckY - 38, 27, 38);
-          drawHeroSprite(IMAGES.sanqi, 8, mbX + 260, mbDeckY, 1, 0.76, false, 1.1, true);
+          ctx.drawImage(IMAGES.shipTileBow, mbX + 124 + midSpan, mbDeckY - 24, 118, 126);
+          if (IMAGES.propOpenHelm) ctx.drawImage(IMAGES.propOpenHelm, mbX + 86 + midSpan, mbDeckY - 38, 27, 38);
+          drawHeroSprite(IMAGES.sanqi, 8, mbX + 68 + midSpan, mbDeckY, 1, 0.76, false, 1.1, true);
           // Subtle riveted beacon tag over anchored Starter Boat so player knows left-docking returns aboard
-          const tagX = Math.max(76, mbX + 245);
+          const tagX = Math.max(76, mbX + 115 + Math.round(midSpan * 0.65));
           const tagY = mbDeckY - 94;
           ctx.fillStyle = 'rgba(13, 19, 28, 0.84)';
           ctx.fillRect(tagX - 68, tagY, 136, 17);
@@ -6480,6 +6486,7 @@
       const el = document.getElementById(btnId);
       if (!el) return;
       const setH = (v) => { Sound.unlock(); state.keys[keyName] = v; el.classList.toggle('pressed', v); };
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
       el.addEventListener('pointerdown', (e) => { e.preventDefault(); setH(true); });
       el.addEventListener('pointerup', () => setH(false));
       el.addEventListener('pointerleave', () => setH(false));
@@ -6490,7 +6497,7 @@
       Sound.unlock();
       state.weatherIdx = (state.weatherIdx + 1) % WEATHERS.length;
       Sound.talk();
-      showLootToast('water', `天象切换：${WEATHERS[state.weatherIdx].name}`);
+      showLootToast('weather_cycle', `⛅ 天象切换：${WEATHERS[state.weatherIdx].name}`);
     }
 
     function setupEvents() {
@@ -6726,6 +6733,10 @@
       });
       const releaseAllMovementKeys = () => {
         state.keys.left = state.keys.right = state.keys.up = state.keys.down = false;
+        ['btnLeft', 'btnRight', 'btnUp', 'btnDown'].forEach((id) => {
+          const b = document.getElementById(id);
+          if (b) b.classList.remove('pressed');
+        });
       };
       window.addEventListener('blur', releaseAllMovementKeys);
       document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAllMovementKeys(); });
