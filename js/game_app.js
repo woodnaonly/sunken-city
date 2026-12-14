@@ -3091,10 +3091,15 @@
         };
       } else if (isT1 && Math.abs(p.x - 2700) < 48) {
         state.nearPrompt = {
-          worldX: 2700, worldY: ATOLL_T1_Y - 88, label: '[E] 环礁悬赏布告栏',
-          onTrigger: () => startDialogue([
-            { speaker: '', bust: -1, text: '【锈锚环礁布告】二层杂货铺长期收购鲜鱼与旧世残件；三层露台设有公共太阳能蒸馏器。' }
-          ])
+          worldX: 2700, worldY: ATOLL_T1_Y - 88, label: '[E] 环礁悬赏布告栏（今日高价行市）',
+          onTrigger: () => {
+            const sellIds = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'];
+            const hotIt = ITEMS_DB[sellIds[(Math.max(1, state.dayCount) - 1) % sellIds.length]];
+            const foundCnt = Array.isArray(state.starterBoat.discoveredLandmarks) ? state.starterBoat.discoveredLandmarks.length : 3;
+            startDialogue([
+              { speaker: '', bust: -1, text: `【锈锚环礁布告 · 第${state.dayCount}天】二层杂货铺今日紧缺高价收购：【${hotIt.name}】(+35%，单价🪙${Math.round(hotIt.price * 1.35)})；三层露台设有公共太阳能蒸馏器；当前海图已探明 ${foundCnt}/${SEA_MAP_LANDMARKS.length} 处海域。` }
+            ]);
+          }
         };
       } else if (isT2 && Math.abs(p.x - 2975) < 68) {
         state.nearPrompt = {
@@ -3115,9 +3120,16 @@
         };
       } else if (isT2 && state.flags.drifterSpawned && Math.abs(p.x - 3675) < 56) {
         state.nearPrompt = {
-          worldX: 3675, worldY: ATOLL_T2_Y - 88, label: '[E] 漂流者阿海（获取外海浮物情报）',
+          worldX: 3675, worldY: ATOLL_T2_Y - 88, label: state.flags.drifterTalked ? '[E] 漂流者阿海（重温外海浮物情报）' : '[E] 漂流者阿海（获取外海浮物情报）',
           onTrigger: () => {
+            if (state.flags.drifterTalked) {
+              startDialogue([
+                { speaker: '漂流者阿海', bust: 7, text: '西外海那片海战漂浮物群还没散呢！下底层西码头开小船出去就能捞，不过小心海盗巡逻艇！' }
+              ]);
+              return;
+            }
             state.flags.drifterTalked = true;
+            saveGameProgress();
             openSingleCgView(4, () => {
               startDialogue([
                 { speaker: '漂流者阿海', bust: 7, text: '多亏环礁这碗热鱼汤把我救活了！我漂过来那片西外海刚有两艘武装船干了一架，海面到处漂着无主的物资箱！' },
@@ -3128,10 +3140,67 @@
         };
       } else if (isT2 && Math.abs(p.x - 3840) < 68) {
         state.nearPrompt = {
-          worldX: 3840, worldY: ATOLL_T2_Y - 88, label: '[E] 船壳热汤酒馆',
-          onTrigger: () => startDialogue([
-            { speaker: '小汐', bust: 0, text: '正面剖开的旧钢船肚子里炉火正旺，整个锈锚环礁数这儿鱼汤最香。' }
-          ])
+          worldX: 3840, worldY: ATOLL_T2_Y - 88, label: '[E] 船壳热汤酒馆（热鱼汤与海域奇闻）',
+          onTrigger: () => {
+            const sellIds = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'];
+            const hotIt = ITEMS_DB[sellIds[(Math.max(1, state.dayCount) - 1) % sellIds.length]];
+            const discovered = Array.isArray(state.starterBoat.discoveredLandmarks) ? state.starterBoat.discoveredLandmarks : ['shallows', 'atoll', 'battle'];
+            const nextUndiscovered = SEA_MAP_LANDMARKS.find((lm) => !discovered.includes(lm.id));
+            startDialogue(
+              [{ speaker: '小汐', bust: 0, text: `正面剖开的旧钢船肚子里炉火正旺，整个锈锚环礁数这儿鱼汤最香。（当前水币 🪙${state.credits} · 体力 ${Math.round(state.stamina)}/100）` }],
+              [
+                {
+                  label: '🍲 堂食热鱼汤（🪙16 · 体力+45 并回满生命）',
+                  onPick: () => {
+                    if (state.stamina >= 99 && state.hp >= 99) {
+                      showLootToast('soup', '体力与生命已是满状态，省下水币吧！');
+                      return;
+                    }
+                    if (state.credits < 16) {
+                      showLootToast('soup', '水币不足（需 🪙16）');
+                      return;
+                    }
+                    state.credits -= 16;
+                    state.stamina = Math.min(100, state.stamina + 45);
+                    state.hp = 100;
+                    Sound.critLoot();
+                    saveGameProgress();
+                    showLootToast('soup', '喝下热鱼汤！体力+45 · 生命全满');
+                  }
+                },
+                {
+                  label: '🥡 打包【热气海鲜蔬菜汤】（🪙22 · 带上船随时喝）',
+                  onPick: () => {
+                    if (state.credits < 22) {
+                      showLootToast('soup', '水币不足（需 🪙22）');
+                      return;
+                    }
+                    const dest = addItemToPocketOrHold('soup', 1);
+                    if (!dest) {
+                      showLootToast('soup', '随身栏与主船铁柜均已满！');
+                      return;
+                    }
+                    state.credits -= 22;
+                    Sound.loot();
+                    renderBottomPocketBar();
+                    saveGameProgress();
+                    showLootToast('soup', dest === 'hold' ? '+1 (打包热汤·已存主船铁柜)' : '+1 (打包热汤·已放入随身栏)');
+                  }
+                },
+                {
+                  label: '🗣️ 打听今日行市与未探明海域传闻',
+                  onPick: () => {
+                    const rumor = nextUndiscovered
+                      ? `听说老水手们在海图外围提过【${nextUndiscovered.name}】——${nextUndiscovered.lore} 等有了双人起始船打开迷雾海图就能去破雾首航！`
+                      : '六大海域的迷雾全都被你们俩破开了，现在整座酒馆都在传你们双人工作船的名号！';
+                    startDialogue([
+                      { speaker: '酒馆老板娘', bust: 6, text: `今天杂货铺阿琳正高价收【${hotIt.name}】（+35%，🪙${Math.round(hotIt.price * 1.35)}/件）！${rumor}` }
+                    ]);
+                  }
+                }
+              ]
+            );
+          }
         };
       } else if (isT3 && Math.abs(p.x - 3720) < 58) {
         const claimedToday = state.flags.lastAtollWaterDay === state.dayCount;
