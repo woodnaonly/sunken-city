@@ -3148,7 +3148,7 @@
             const intro = unlocked
               ? (cols >= 4
                 ? '好家伙，你们把双人工作船扩满 4 舱段还架上了合成台！我这儿船坞边角料随时便宜卖你。'
-                : `听说你们夺了艘模块化钢船（当前 ${cols}/4 舱段）！凑齐 4 块废钢板和 1 块旧电路就能在船首扩建第 4 舱，我这儿废钢板比上面杂货铺便宜 1 水币。`)
+                : `听说你们夺了艘模块化钢船（当前 ${cols}/4 舱段）！凑齐 6 块废钢板就能在船首扩建第 4 舱，我这儿废钢板比上面杂货铺便宜 1 水币。`)
               : '我留守在底层浮筒船坞替大伙焊船底。二层主街有杂货铺、你的集装箱卧舱和热汤酒馆，顺右边铁梯爬上去就行。';
             startDialogue(
               [{ speaker: '鲁伯', bust: 4, text: intro }],
@@ -3346,11 +3346,26 @@
           }
         };
       } else if (isT3 && Math.abs(p.x - 3990) < 58) {
+        const seedClaimedToday = state.flags.lastAtollSeedDay === state.dayCount;
         state.nearPrompt = {
-          worldX: 3990, worldY: ATOLL_T3_Y - 78, label: '[E] 三层珍稀泥土盆栽架',
-          onTrigger: () => startDialogue([
-            { speaker: '小汐', bust: 0, text: '高处日照足、远离咸浪，四盆青菜长得真精神。' }
-          ])
+          worldX: 3990, worldY: ATOLL_T3_Y - 78,
+          label: seedClaimedToday ? '三层珍稀泥土盆栽架（今日菜种已采，明日重置）' : '[E] 三层珍稀泥土盆栽架（采今日活性菜种）',
+          onTrigger: () => {
+            if (seedClaimedToday) {
+              startDialogue([
+                { speaker: '小汐', bust: 0, text: '高处日照足、远离咸浪，四盆青菜长得真精神。今天的成熟菜种已经收过啦，明天再来采种吧！' }
+              ]);
+              return;
+            }
+            const dest = addItemToPocketOrHold('seeds', 1);
+            if (dest) {
+              state.flags.lastAtollSeedDay = state.dayCount;
+              Sound.loot(); renderBottomPocketBar(); saveGameProgress();
+              showLootToast('seeds', dest === 'pocket' ? '+1 (今日活性菜种装入随身栏)' : '+1 (随身已满，已存入主船铁柜)');
+            } else {
+              showLootToast('seeds', '随身栏与主船铁柜均已满，请先腾出空位！');
+            }
+          }
         };
       } else if (activeLad && p.mode === 'ground') {
         const canUp = p.y > activeLad.yTop + 10;
@@ -4080,7 +4095,13 @@
         } else if (nearLad) {
           state.nearPrompt = {
             worldX: geo.ladderX, worldY: p.y - 78,
-            label: onUpper ? '[S] 顺舱梯下至底舱' : '[W] 爬舱梯上露天甲板'
+            label: onUpper ? '[S / E] 顺舱梯下至底舱' : '[W / E] 爬舱梯上露天甲板',
+            onTrigger: () => {
+              p.mode = 'climb';
+              p.x = geo.ladderX;
+              p.y = onUpper ? (geo.upperDeckY + 8) : (geo.lowerFloorY - 8);
+              Sound.climb();
+            }
           };
         }
       }
@@ -5226,6 +5247,22 @@
       }
       if (IMAGES.atollPlanters) {
         ctx.drawImage(IMAGES.atollPlanters, Math.round(3940 - state.cameraX), ATOLL_T3_Y - IMAGES.atollPlanters.height);
+        if (state.flags.lastAtollSeedDay !== state.dayCount) {
+          const px = Math.round(3996 - state.cameraX);
+          const bob = Math.round(Math.sin(state.time * 4.0 + 1.2) * 3);
+          const pg = ctx.createRadialGradient(px, ATOLL_T3_Y - IMAGES.atollPlanters.height - 10 + bob, 2, px, ATOLL_T3_Y - IMAGES.atollPlanters.height - 10 + bob, 20);
+          pg.addColorStop(0, 'rgba(52, 211, 153, 0.55)');
+          pg.addColorStop(1, 'rgba(52, 211, 153, 0)');
+          ctx.fillStyle = pg;
+          ctx.fillRect(px - 20, ATOLL_T3_Y - IMAGES.atollPlanters.height - 30 + bob, 40, 40);
+          // Crisp pixel sprout signifier
+          ctx.fillStyle = '#34d399';
+          ctx.fillRect(px - 1, ATOLL_T3_Y - IMAGES.atollPlanters.height - 14 + bob, 2, 7);
+          ctx.fillRect(px - 5, ATOLL_T3_Y - IMAGES.atollPlanters.height - 16 + bob, 4, 3);
+          ctx.fillRect(px + 1, ATOLL_T3_Y - IMAGES.atollPlanters.height - 17 + bob, 4, 3);
+          ctx.fillStyle = '#d1fae5';
+          ctx.fillRect(px + 2, ATOLL_T3_Y - IMAGES.atollPlanters.height - 16 + bob, 2, 1);
+        }
       }
 
       // Tier 2 Pure 0° Zero-Side-Wall Buildings + Clean 22px Steel-Concrete Bridge Girder (No dangling pier stubs!)
