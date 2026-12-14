@@ -2755,17 +2755,21 @@ window.V5_RPG_ASSETS = {
               </div>
             </div>
             <div class="pixel-slot rounded p-2.5">
-              <div class="flex items-center justify-between mb-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-1 mb-1.5">
                 <span class="text-sky-300 font-bold">🧭 六大海域探索图鉴（已破雾 ${disc.length}/${SEA_MAP_LANDMARKS.length}）</span>
-                <span class="text-[11px] text-amber-200/80">首次破雾抵达海域可获额外探索补给</span>
+                <span class="text-[11px] text-amber-200/80">点击任意海域卡片打开迷雾海图</span>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 ${SEA_MAP_LANDMARKS.map((lm) => {
                   const found = disc.includes(lm.id);
-                  return `<div class="rounded px-2 py-1.5 bg-[#0c131c]/80">
-                    <div class="font-bold text-[11px] ${found ? 'text-emerald-300' : 'text-slate-500'}">${found ? '✓ ' + lm.name : '？ 未探索迷雾海域'}</div>
+                  const specialty = (ITEMS_DB[lm.rewardItem] && ITEMS_DB[lm.rewardItem].name) || lm.rewardItem;
+                  return `<button type="button" data-journal-chart="1" class="text-left rounded px-2 py-1.5 bg-[#0c131c]/85 hover:bg-[#132030] border border-sky-900/40 hover:border-sky-400/50 transition cursor-pointer">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="font-bold text-[11px] ${found ? 'text-emerald-300' : 'text-slate-500'}">${found ? '✓ ' + lm.name : '？ 未探索迷雾海域'}</span>
+                      ${found ? `<span class="text-[9px] px-1 py-0.2 rounded bg-sky-950/90 text-amber-200 shrink-0">主产：${specialty}</span>` : ''}
+                    </div>
                     <div class="text-[10px] text-slate-400 leading-snug mt-0.5">${found ? lm.lore : '在主船掌舵打开迷雾海图向该方位航行以解锁。'}</div>
-                  </div>`;
+                  </button>`;
                 }).join('')}
               </div>
             </div>
@@ -2781,6 +2785,12 @@ window.V5_RPG_ASSETS = {
             </div>
           </div>
         `;
+        wrap.querySelectorAll('[data-journal-chart]').forEach((btn) => {
+          btn.onclick = () => {
+            Sound.talk();
+            openModal('chart');
+          };
+        });
         return;
       }
 
@@ -5631,8 +5641,16 @@ window.V5_RPG_ASSETS = {
 
       // 1F Electrified Green Nutrient Spill (x = 520 .. 775)
       const pudX = Math.round(520 - state.cameraX), pudY = LAB_1F_Y - 4;
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.58)';
+      const spillPulse = 0.16 + Math.sin(state.time * 4.5) * 0.06;
+      const spillGlow = ctx.createLinearGradient(pudX, pudY - 18, pudX, pudY + 5);
+      spillGlow.addColorStop(0, 'rgba(56, 189, 248, 0)');
+      spillGlow.addColorStop(1, `rgba(74, 222, 128, ${spillPulse.toFixed(2)})`);
+      ctx.fillStyle = spillGlow;
+      ctx.fillRect(pudX - 4, pudY - 18, 263, 23);
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.62)';
       ctx.fillRect(pudX, pudY, 255, 5);
+      ctx.fillStyle = 'rgba(187, 247, 208, 0.45)';
+      ctx.fillRect(pudX + 6, pudY + 1, 243, 1);
       if (Math.floor(state.time * 12) % 2 === 0) {
         ctx.strokeStyle = '#7dd3fc';
         ctx.lineWidth = 1.5;
@@ -5640,6 +5658,16 @@ window.V5_RPG_ASSETS = {
         ctx.moveTo(pudX + 28, pudY); ctx.lineTo(pudX + 52, pudY - 15); ctx.lineTo(pudX + 78, pudY - 2);
         ctx.moveTo(pudX + 165, pudY); ctx.lineTo(pudX + 192, pudY - 17); ctx.lineTo(pudX + 215, pudY - 2);
         ctx.stroke();
+      }
+      for (let sp = 0; sp < 6; sp++) {
+        const spLife = (state.time * 2.2 + sp * 0.31) % 1;
+        const spCycle = Math.floor(state.time * 2.2 + sp * 0.31);
+        const spX = Math.round(pudX + 18 + ((sp * 43 + spCycle * 19) % 220));
+        const spY = Math.round(pudY - 2 - Math.sin(spLife * Math.PI) * (12 + (sp % 3) * 5));
+        ctx.fillStyle = sp % 2 === 0
+          ? `rgba(125, 211, 252, ${(1 - spLife).toFixed(2)})`
+          : `rgba(253, 224, 71, ${(1 - spLife).toFixed(2)})`;
+        ctx.fillRect(spX, spY, 2, 2);
       }
 
       // Draw 37号 (Flat-footed idle, walking, 4-frame pure back-view climbing, or parabolic cliff-dive leap!)
@@ -6283,9 +6311,21 @@ window.V5_RPG_ASSETS = {
         if (sx < -100 || sx > 1000) return;
         const bob = Math.round(Math.sin(state.time * 2.8 + fl.x * 0.02) * 3);
         const fy = SEA_LOWER_Y - 34 + bob;
-        ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
-        ctx.beginPath(); ctx.ellipse(sx + 38, fy + 38, 34, 5, 0, 0, Math.PI * 2); ctx.stroke();
+        // Pure 0° flat horizontal waterline foam streaks + salvage-range glint (zero ellipses)
+        const foamPulse = Math.round(Math.sin(state.time * 3.2 + fl.x * 0.03) * 3);
+        const inSalvageRange = Math.abs(state.skiff.x - fl.x) <= 135;
+        ctx.fillStyle = inSalvageRange ? 'rgba(253, 224, 71, 0.65)' : 'rgba(224, 242, 254, 0.55)';
+        ctx.fillRect(sx + 8 - foamPulse, fy + 39, 60 + foamPulse * 2, 2);
+        ctx.fillStyle = inSalvageRange ? 'rgba(254, 240, 138, 0.38)' : 'rgba(186, 230, 253, 0.34)';
+        ctx.fillRect(sx + 16 + foamPulse, fy + 43, 44 - foamPulse * 2, 1);
         ctx.drawImage(IMAGES.floatLoot5, fl.spriteCol * 76, 0, 76, 56, sx, fy, 76, 56);
+        if (inSalvageRange) {
+          const glintA = 0.48 + Math.sin(state.time * 6.5 + fl.x * 0.04) * 0.38;
+          ctx.fillStyle = `rgba(254, 240, 138, ${glintA.toFixed(2)})`;
+          ctx.fillRect(sx + 36, fy + 6, 4, 4);
+          ctx.fillRect(sx + 37, fy + 3, 2, 10);
+          ctx.fillRect(sx + 33, fy + 7, 10, 2);
+        }
       });
 
       state.fishSchools.forEach((fs, fIdx) => {
