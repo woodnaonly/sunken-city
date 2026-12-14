@@ -507,12 +507,12 @@
       </div>
 
       <!-- ================= 4. DON'T STARVE-STYLE SPATIAL IN-WORLD CONTAINER POPUP ================= -->
-      <div id="spatialContainerPopup" class="hidden absolute z-20 pointer-events-auto rivet-box rounded p-2 w-[186px]">
+      <div id="spatialContainerPopup" class="hidden absolute z-20 pointer-events-auto rivet-box rounded p-2" style="width:228px;">
         <div class="flex items-center justify-between text-[11px] font-bold text-amber-200 pb-1 mb-1" style="box-shadow: 0 1px 0 rgba(255,255,255,0.08);">
-          <span id="spatialTitle">小船物资箱</span>
-          <div class="flex items-center gap-1">
-            <button id="btnSpatialTakeAll" type="button" class="pixel-pill px-1.5 py-0.5 rounded text-[10px] text-emerald-300">全拿</button>
-            <button id="btnSpatialStashAll" type="button" class="pixel-pill px-1.5 py-0.5 rounded text-[10px] text-sky-300">全存</button>
+          <span id="spatialTitle" style="white-space:nowrap;">小船物资箱</span>
+          <div class="flex items-center gap-1 shrink-0" style="flex-shrink:0;white-space:nowrap;">
+            <button id="btnSpatialTakeAll" type="button" class="pixel-pill px-1.5 py-0.5 rounded text-[10px] text-emerald-300" style="white-space:nowrap;">全拿</button>
+            <button id="btnSpatialStashAll" type="button" class="pixel-pill px-1.5 py-0.5 rounded text-[10px] text-sky-300" style="white-space:nowrap;">全存</button>
             <button id="btnSpatialClose" type="button" class="pixel-pill px-1.5 py-0.5 rounded text-[10px]">✕</button>
           </div>
         </div>

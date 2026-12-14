@@ -909,12 +909,12 @@ window.V5_RPG_ASSETS = {
       seeds:   { id: 'seeds',   icon: 3,  name: '活性菜种包',   price: 25, stamina: 0,  desc: '耐盐绿叶菜种，需配合育苗铁盆播撒。' },
       bass:    { id: 'bass',    icon: 4,  name: '银鳞海鲈鱼',   price: 14, stamina: 0,  desc: '浅滩鲜鱼，可在环礁卖钱、晒鱼干或在主船小灶熬汤。' },
       snapper: { id: 'snapper', icon: 5,  name: '铁甲红鲷鱼',   price: 22, stamina: 0,  desc: '深水肥美红鲷，杂货铺高价收购。' },
-      jerky:   { id: 'jerky',   icon: 6,  name: '晒制咸鱼干',   price: 18, stamina: 28, desc: '环礁晒鱼台加工口粮，点击下方随身栏直接食用+28体力。' },
+      jerky:   { id: 'jerky',   icon: 6,  name: '晒制咸鱼干',   price: 18, stamina: 28, hp: 10, desc: '环礁晒鱼台加工口粮，点击下方随身栏直接食用+28体力/+10生命。' },
       filter:  { id: 'filter',  icon: 7,  name: '铜网净水滤芯', price: 24, stamina: 0,  desc: '旧世精密滤芯，可在环礁交易换取高额水币。' },
       chart:   { id: 'chart',   icon: 8,  name: '防水海图密封筒', price: 30, stamina: 0, desc: '记录淹没航道水深与洋流坐标的密封筒。' },
       circuit: { id: 'circuit', icon: 9,  name: '旧世电路模块', price: 26, stamina: 0,  desc: '仪器残箱拆出的精密控制模块。' },
       shell:   { id: 'shell',   icon: 10, name: '黄铜破甲炮弹', price: 20, stamina: 0,  desc: '鱼叉主炮定装破甲弹，战区打捞后也可在环礁杂货铺高价出售。' },
-      soup:    { id: 'soup',    icon: 11, name: '热气海鲜蔬菜汤', price: 42, stamina: 55, desc: '主船炉灶熬制的热汤，点击随身栏直接饮用+55体力！' }
+      soup:    { id: 'soup',    icon: 11, name: '热气海鲜蔬菜汤', price: 42, stamina: 55, hp: 25, desc: '主船炉灶熬制的热汤，点击随身栏直接饮用+55体力/+25生命！' }
     };
     const ATOLL_SELLABLE_IDS = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter', 'shell'];
 
@@ -1474,7 +1474,7 @@ window.V5_RPG_ASSETS = {
       if (!info) { popup.classList.add('hidden'); return; }
 
       popup.classList.remove('hidden');
-      popup.style.width = info.cols === 4 ? '224px' : (info.cols === 2 ? '176px' : '202px');
+      popup.style.width = info.cols === 4 ? '236px' : '228px';
       document.getElementById('spatialTitle').textContent = info.title;
       const grid = document.getElementById('spatialGrid');
       grid.className = `grid gap-1 ${info.cols === 4 ? 'grid-cols-4' : (info.cols === 2 ? 'grid-cols-2' : 'grid-cols-3')}`;
@@ -1546,7 +1546,7 @@ window.V5_RPG_ASSETS = {
 
     function renderBottomPocketBar() {
       const bar = document.getElementById('bottomPocketBar');
-      if (state.titleOpen || state.cgPlayer.open || state.dialogue.open || state.modalOpen || state.cannonAim.active) {
+      if (state.titleOpen || state.cgPlayer.open || state.dialogue.open || state.modalOpen || state.cannonAim.active || state.sleepAnim.active) {
         bar.classList.add('hidden');
         return;
       }
@@ -1568,6 +1568,11 @@ window.V5_RPG_ASSETS = {
             e.stopPropagation();
             Sound.unlock();
             if (state.activeSpatialContainer) {
+              if (state.activeSpatialContainer === 'skiff_bucket' && slot.id !== 'bass' && slot.id !== 'snapper') {
+                Sound.talk();
+                showLootToast(slot.id, '活鱼桶仅能存放海鱼（银鳞海鲈鱼 / 铁甲红鲷鱼）');
+                return;
+              }
               const info = getContainerSlotsByKey(state.activeSpatialContainer);
               if (info && addItemToSlots(info.slots, slot.id, 1)) {
                 slot.qty--;
@@ -1579,17 +1584,26 @@ window.V5_RPG_ASSETS = {
               } else {
                 showLootToast(slot.id, '该储物箱已满！');
               }
-            } else if (item.stamina > 0) {
-              if (state.stamina >= state.maxStamina) {
-                showLootToast(item.id, '体力已满，无需消耗补给');
+            } else if (item.stamina > 0 || (item.hp && item.hp > 0)) {
+              const needStamina = item.stamina > 0 && state.stamina < state.maxStamina;
+              const needHp = Boolean(item.hp && item.hp > 0 && state.hp < state.maxHp);
+              if (!needStamina && !needHp) {
+                showLootToast(item.id, (item.hp && item.hp > 0) ? '体力与生命均已满，无需消耗补给' : '体力已满，无需消耗补给');
                 return;
               }
               slot.qty--;
               if (slot.qty <= 0) state.pocket[idx] = null;
-              state.stamina = Math.min(state.maxStamina, state.stamina + item.stamina);
+              const gainedStam = item.stamina > 0 ? Math.min(state.maxStamina - state.stamina, item.stamina) : 0;
+              const gainedHp = (item.hp && item.hp > 0) ? Math.min(state.maxHp - state.hp, item.hp) : 0;
+              state.stamina = Math.min(state.maxStamina, state.stamina + (item.stamina || 0));
+              if (item.hp && item.hp > 0) state.hp = Math.min(state.maxHp, state.hp + item.hp);
               Sound.loot();
-              showLootToast(item.id, `${(item.id === 'water' || item.id === 'soup') ? '已饮用' : '已食用'} +${item.stamina}体力`);
+              const parts = [];
+              if (gainedStam > 0) parts.push(`+${gainedStam}体力`);
+              if (item.hp && item.hp > 0 && gainedHp > 0) parts.push(`+${gainedHp}生命`);
+              showLootToast(item.id, `${(item.id === 'water' || item.id === 'soup') ? '已饮用' : '已食用'} ${parts.join(' · ')}`);
               renderBottomPocketBar();
+              renderTopLeftPixelHud();
               saveGameProgress();
             } else {
               showLootToast(item.id, `随身携带 x${slot.qty}`);
@@ -7352,6 +7366,11 @@ window.V5_RPG_ASSETS = {
         else if (k === 'w' || e.key === 'ArrowUp') state.keys.up = false;
         else if (k === 's' || e.key === 'ArrowDown') state.keys.down = false;
       });
+      const releaseAllMovementKeys = () => {
+        state.keys.left = state.keys.right = state.keys.up = state.keys.down = false;
+      };
+      window.addEventListener('blur', releaseAllMovementKeys);
+      document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAllMovementKeys(); });
     }
 
     let rafId = null, lastTs = 0;
