@@ -1279,6 +1279,10 @@
       closeModal();
       closeSpatialContainer();
       state.nearPrompt = null;
+      state.fishingGame.active = false;
+      state.cannonAim.active = false;
+      state.cannonFlight.active = false;
+      state.sleepAnim.active = false;
       state.cgPlayer.open = false;
       document.getElementById('cgOverlay').classList.add('hidden');
       state.titleOpen = true;
@@ -1475,6 +1479,7 @@
     // 9. UNIFIED MODAL (Character / Storage / Fog Sea Chart / Journal / Animated 320x180 Pixel CG Album / Settings)
     // ============================================================================
     function openModal(viewName = 'character') {
+      if (state.fishingGame.active || state.cannonAim.active || state.sleepAnim.active) return;
       closeSpatialContainer();
       state.modalOpen = true;
       state.modalView = viewName;
@@ -1781,41 +1786,58 @@
         renderMiniSlots(wrap.querySelector('#ovHold'), state.shipHoldSlots, state.pocket, '随身栏');
         wrap.querySelector('#bagPocketToHoldBtn').addEventListener('click', () => {
           const keepOnPerson = new Set(['water', 'jerky', 'soup']);
-          let moved = 0;
+          let eligibleStacks = 0, movedStacks = 0, movedQty = 0;
           for (let i = 0; i < state.pocket.length; i++) {
             const s = state.pocket[i];
             if (!s || keepOnPerson.has(s.id)) continue;
+            eligibleStacks++;
             if (addItemToSlots(state.shipHoldSlots, s.id, s.qty)) {
-              moved += s.qty;
+              movedQty += s.qty;
+              movedStacks++;
               state.pocket[i] = null;
             }
           }
-          if (moved > 0) {
+          if (movedStacks > 0) {
             Sound.critLoot();
             renderBottomPocketBar();
             saveGameProgress();
-            renderModalContent(`已将随身 ${moved} 件杂物归入主船铁柜（保留饮水食物）`);
+            const left = eligibleStacks - movedStacks;
+            renderModalContent(left > 0
+              ? `已将随身 ${movedQty} 件杂物归入主船铁柜（铁柜已满，余 ${left} 组留随身栏）`
+              : `已将随身 ${movedQty} 件杂物归入主船铁柜（保留饮水食物）`);
+          } else if (eligibleStacks > 0) {
+            Sound.talk();
+            renderModalContent('主船铁柜已满，无法归舱！请先在环礁出售或清理铁柜空位。');
           } else {
-            renderModalContent('随身栏暂无可归舱杂物（已保留饮水食物，或铁柜已满）');
+            renderModalContent('随身栏暂无可归舱杂物（已自动保留饮水与食物）');
           }
         });
         wrap.querySelector('#bagSkiffToHoldBtn').addEventListener('click', () => {
-          let moved = 0;
+          let eligibleStacks = 0, movedStacks = 0, movedQty = 0;
           [state.skiffCargoSlots, state.skiffFishSlots].forEach((arr) => {
             for (let i = 0; i < arr.length; i++) {
               const s = arr[i];
-              if (s && addItemToSlots(state.shipHoldSlots, s.id, s.qty)) {
-                moved += s.qty;
+              if (!s) continue;
+              eligibleStacks++;
+              if (addItemToSlots(state.shipHoldSlots, s.id, s.qty)) {
+                movedQty += s.qty;
+                movedStacks++;
                 arr[i] = null;
               }
             }
           });
-          if (moved > 0) {
+          if (movedStacks > 0) {
             Sound.critLoot();
             saveGameProgress();
-            renderModalContent(`已将小船 ${moved} 件物资归入主船铁柜`);
+            const left = eligibleStacks - movedStacks;
+            renderModalContent(left > 0
+              ? `已将小船 ${movedQty} 件物资归入主船铁柜（铁柜已满，余 ${left} 组留小船）`
+              : `已将小船 ${movedQty} 件物资归入主船铁柜`);
+          } else if (eligibleStacks > 0) {
+            Sound.talk();
+            renderModalContent('主船铁柜已满，无法将小船物资归舱！');
           } else {
-            renderModalContent('小船货箱/鱼桶内无可转移物资（或主船铁柜已满）');
+            renderModalContent('小船货箱与鱼桶目前为空，无可转移物资');
           }
         });
         return;
@@ -6469,19 +6491,27 @@
           if (!info) return;
           const keepOnPerson = new Set(['water', 'jerky', 'soup']);
           const fishOnly = state.activeSpatialContainer === 'skiff_bucket';
-          let moved = 0;
+          let eligible = 0, moved = 0;
           state.pocket.forEach((s, idx) => {
             if (!s) return;
             if (fishOnly && s.id !== 'bass' && s.id !== 'snapper') return;
             if (!fishOnly && keepOnPerson.has(s.id)) return;
+            eligible++;
             if (addItemToSlots(info.slots, s.id, s.qty)) {
               state.pocket[idx] = null; moved++;
             }
           });
+          const boxLabel = info.title.replace(/^.+?\s/, '');
           if (moved > 0) {
             Sound.loot();
             saveGameProgress();
-            showLootToast('stash_ok', `已将随身 ${moved} 组物资存入${info.title.replace(/^.+?\s/, '')}`);
+            const left = eligible - moved;
+            showLootToast('stash_ok', left > 0
+              ? `已存入 ${moved} 组物资（${boxLabel}已满，余 ${left} 组留随身栏）`
+              : `已将随身 ${moved} 组物资存入${boxLabel}`);
+          } else if (eligible > 0) {
+            Sound.talk();
+            showLootToast('stash_full', `${boxLabel}已满，无法继续存入`);
           } else {
             showLootToast('stash_none', fishOnly ? '随身栏暂无可入桶海鱼' : '随身栏暂无可入箱物资（已保留饮水食物）');
           }
