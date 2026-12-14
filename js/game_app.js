@@ -1504,8 +1504,11 @@
     // 9. UNIFIED MODAL (Character / Storage / Fog Sea Chart / Journal / Animated 320x180 Pixel CG Album / Settings)
     // ============================================================================
     function openModal(viewName = 'character') {
-      if (state.fishingGame.active || state.cannonAim.active || state.sleepAnim.active) return;
+      if (state.fishingGame.active || state.cannonAim.active || state.sleepAnim.active || state.player.mode === 'cliff_jump') return;
       closeSpatialContainer();
+      if (viewName === 'character') {
+        state.dossierCharId = (state.heroId === 'sanqi') ? 'sanqi' : 'xiaoxi';
+      }
       state.modalOpen = true;
       state.modalView = viewName;
       state.keys.left = state.keys.right = state.keys.up = state.keys.down = false;
@@ -1948,6 +1951,7 @@
       if (state.modalView === 'journal') {
         const disc = Array.isArray(state.starterBoat.discoveredLandmarks) ? state.starterBoat.discoveredLandmarks : ['shallows', 'atoll', 'battle'];
         const podsDone = DIVE_CACHES.filter((d) => d.used).length;
+        const salvagedCnt = state.flags.seg2SalvagedCount || 0;
         const fishedCnt = state.flags.seg2FishedCount || 0;
         const cgsUnlocked = STORY_CGS.filter((c) => c.unlocked).length;
         wrap.innerHTML = `
@@ -1960,6 +1964,7 @@
               <div class="text-sm text-slate-100 font-medium">${getActiveObjectiveText()}</div>
               <div class="flex flex-wrap gap-1.5 mt-2 text-[10px]">
                 <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 ${podsDone >= DIVE_CACHES.length ? 'text-emerald-300 font-bold' : 'text-sky-200'}">🤿 深潜补给舱 ${podsDone}/${DIVE_CACHES.length}</span>
+                <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 text-sky-200">⚓ 累计打捞 ${salvagedCnt} 次</span>
                 <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 text-amber-200">🎣 累计海钓 ${fishedCnt} 次</span>
                 <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 ${disc.length >= SEA_MAP_LANDMARKS.length ? 'text-emerald-300 font-bold' : 'text-sky-200'}">🧭 迷雾海图 ${disc.length}/${SEA_MAP_LANDMARKS.length}</span>
                 <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 ${state.starterBoat.hullCols >= 4 ? 'text-emerald-300 font-bold' : 'text-amber-200'}">🚢 起始船舱段 ${state.starterBoat.hullCols}/4</span>
@@ -6755,6 +6760,9 @@
 
     // Android WebView hardware Back navigation hook & automated test API
     window.__handleAndroidBack = function () {
+      if ((state.sleepAnim && state.sleepAnim.active) || state.player.mode === 'cliff_jump') {
+        return 'TRANSITION_LOCKED';
+      }
       if (state.cannonAim && state.cannonAim.active) {
         state.cannonAim.active = false;
         renderBottomPocketBar();
