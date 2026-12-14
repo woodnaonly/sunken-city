@@ -2681,17 +2681,27 @@
             onTrigger: () => {
               dc.used = true;
               const podDest = addItemToPocketOrHold(dc.itemId, 1);
-              state.oxygen = Math.min(100, (state.oxygen || 0) + 18);
+              const allPodsDone = DIVE_CACHES.every((c) => c.used);
+              if (allPodsDone) {
+                state.oxygen = 100;
+                state.credits += 25;
+              } else {
+                state.oxygen = Math.min(100, (state.oxygen || 0) + 18);
+              }
               Sound.critLoot();
               renderBottomPocketBar();
-              for (let bi = 0; bi < 10; bi++) {
+              for (let bi = 0; bi < (allPodsDone ? 18 : 10); bi++) {
                 state.diveParticles.push({
-                  x: dc.x + (Math.random() - 0.5) * 20, y: dc.y - 8,
-                  vx: (Math.random() - 0.5) * 35, vy: -45 - Math.random() * 40, r: 2.5, alpha: 1.0, isBubble: true
+                  x: dc.x + (Math.random() - 0.5) * 24, y: dc.y - 8,
+                  vx: (Math.random() - 0.5) * 45, vy: -45 - Math.random() * 48, r: 2.5, alpha: 1.0, isBubble: true
                 });
               }
               saveGameProgress();
-              showLootToast(dc.itemId, podDest === 'hold' ? '+1 · 氧气+18% (已存主船铁柜)' : '+1 · 氧气+18% (深潜海底打捞)');
+              if (allPodsDone) {
+                showLootToast(dc.itemId, podDest === 'hold' ? '+1 · 🏆4/4全回收！氧气全满 +🪙25 (存铁柜)' : '+1 · 🏆4/4全回收！氧气全满 +🪙25');
+              } else {
+                showLootToast(dc.itemId, podDest === 'hold' ? '+1 · 氧气+18% (已存主船铁柜)' : '+1 · 氧气+18% (深潜海底打捞)');
+              }
             }
           };
           break;
@@ -5616,12 +5626,25 @@
               ctx.fillRect(sx - 1 + sway, sy - h - 2, 4, 2);
             }
           });
-          // Compact riveted growth bar (or golden ready sparkle)
+          // Compact riveted growth bar + bobbing golden harvest plaque when 100% ripe
           const bx = geo.planterX + 8, by = deckY - 56;
           ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
           ctx.fillRect(bx, by, 44, 6);
           ctx.fillStyle = pct >= 100 ? '#facc15' : '#34d399';
           ctx.fillRect(bx + 1, by + 1, Math.round(42 * (pct / 100)), 4);
+          if (pct >= 100) {
+            const hb = Math.round(Math.sin(state.time * 4.2) * 2);
+            const px = geo.planterX - 2, py = deckY - 78 + hb;
+            ctx.fillStyle = 'rgba(17, 24, 33, 0.90)';
+            ctx.fillRect(px, py, 64, 17);
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(px, py, 2, 2); ctx.fillRect(px + 62, py, 2, 2);
+            ctx.fillRect(px, py + 15, 2, 2); ctx.fillRect(px + 62, py + 15, 2, 2);
+            ctx.fillStyle = '#fef08a';
+            ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('🌾 可采收', px + 32, py + 12);
+          }
         }
       } else {
         // Subtle dashed steel deck mount pad showing where a planter pot can be built
@@ -6100,13 +6123,25 @@
       document.getElementById('btnSpatialTakeAll').addEventListener('click', () => {
         const info = getContainerSlotsByKey(state.activeSpatialContainer);
         if (!info) return;
+        const initialCount = info.slots.filter(Boolean).length;
+        if (initialCount === 0) {
+          showLootToast('take_empty', '储物格目前是空的');
+          return;
+        }
         let moved = 0;
         info.slots.forEach((s, idx) => {
           if (s && addItemToSlots(state.pocket, s.id, s.qty)) {
             info.slots[idx] = null; moved++;
           }
         });
-        if (moved > 0) { Sound.loot(); saveGameProgress(); }
+        const remaining = info.slots.filter(Boolean).length;
+        if (moved > 0) {
+          Sound.loot();
+          saveGameProgress();
+          showLootToast('take_ok', remaining > 0 ? `已取出 ${moved} 组物资（随身栏满，余 ${remaining} 组留箱）` : `已将 ${moved} 组物资全部装入随身栏`);
+        } else {
+          showLootToast('take_full', '随身栏已满，请先腾出空位');
+        }
         renderSpatialContainerDom();
         renderBottomPocketBar();
       });
@@ -6129,7 +6164,7 @@
           if (moved > 0) {
             Sound.loot();
             saveGameProgress();
-            showLootToast('scrap', `已将随身 ${moved} 组物资存入${info.title.replace(/^.+?\s/, '')}`);
+            showLootToast('stash_ok', `已将随身 ${moved} 组物资存入${info.title.replace(/^.+?\s/, '')}`);
           } else {
             showLootToast('stash_none', fishOnly ? '随身栏暂无可入桶海鱼' : '随身栏暂无可入箱物资（已保留饮水食物）');
           }
