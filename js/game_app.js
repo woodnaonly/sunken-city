@@ -2801,6 +2801,7 @@
             state.screenShake = 5.0;
             state.hp = Math.max(35, state.hp - 8);
             Sound.alarm();
+            showLootToast('dive_alert', '⚠️ 被巡逻艇探照灯扫中！生命-8 · 潜入深处躲避');
           }
         }
       });
@@ -3140,10 +3141,46 @@
         };
       } else if (isT1 && Math.abs(p.x - 2310) < 50) {
         state.nearPrompt = {
-          worldX: 2310, worldY: ATOLL_T1_Y - 88, label: '[E] 老船匠鲁伯',
-          onTrigger: () => startDialogue([
-            { speaker: '鲁伯', bust: 4, text: '我留守在底层浮筒船坞替大伙焊船底。二层主街有杂货铺、你的集装箱卧舱和热汤酒馆，顺右边铁梯爬上去就行。' }
-          ])
+          worldX: 2310, worldY: ATOLL_T1_Y - 88, label: '[E] 老船匠鲁伯（船坞废钢补给与改装）',
+          onTrigger: () => {
+            const unlocked = Boolean(state.flags.mothershipUnlocked);
+            const cols = state.starterBoat.hullCols || 3;
+            const intro = unlocked
+              ? (cols >= 4
+                ? '好家伙，你们把双人工作船扩满 4 舱段还架上了合成台！我这儿船坞边角料随时便宜卖你。'
+                : `听说你们夺了艘模块化钢船（当前 ${cols}/4 舱段）！凑齐 4 块废钢板和 1 块旧电路就能在船首扩建第 4 舱，我这儿废钢板比上面杂货铺便宜 1 水币。`)
+              : '我留守在底层浮筒船坞替大伙焊船底。二层主街有杂货铺、你的集装箱卧舱和热汤酒馆，顺右边铁梯爬上去就行。';
+            startDialogue(
+              [{ speaker: '鲁伯', bust: 4, text: intro }],
+              [
+                {
+                  label: '🔧 船坞特价购入【铆接废钢板】（🪙14 · 省1水币）',
+                  onPick: () => {
+                    if (state.credits < 14) {
+                      showLootToast('scrap_lack', '水币不足（船坞废钢特价需 🪙14）');
+                      return;
+                    }
+                    const dest = addItemToPocketOrHold('scrap', 1);
+                    if (!dest) {
+                      showLootToast('scrap_full', '随身栏与主船铁柜均已满！');
+                      return;
+                    }
+                    state.credits -= 14;
+                    Sound.loot();
+                    renderBottomPocketBar();
+                    saveGameProgress();
+                    showLootToast('scrap', dest === 'hold' ? '+1 (船坞特价·已存主船铁柜)' : '+1 (船坞特价·已放入随身栏)');
+                  }
+                },
+                {
+                  label: '🗣️ 请教环礁与改装门道',
+                  onPick: () => startDialogue([
+                    { speaker: '鲁伯', bust: 4, text: '底层西码头可出海打捞，二层找阿琳卖货、去热汤酒馆打听外海传闻，三层露台每天能白领一壶太阳能蒸馏淡水！' }
+                  ])
+                }
+              ]
+            );
+          }
         };
       } else if (isT1 && Math.abs(p.x - 2520) < 52) {
         state.nearPrompt = {
@@ -3320,7 +3357,14 @@
         const canDn = p.y < activeLad.yBot - 10;
         state.nearPrompt = {
           worldX: activeLad.x, worldY: p.y - 86,
-          label: canUp && canDn ? '[W/S] 爬梯上下层' : (canUp ? '[W] 爬铁梯上层' : '[S] 顺铁梯下层')
+          label: canUp && canDn ? '[W/S/E] 爬梯上下层' : (canUp ? '[W / E] 爬铁梯上层' : '[S / E] 顺铁梯下层'),
+          onTrigger: () => {
+            p.mode = 'climb';
+            p._lad = activeLad;
+            p.x = activeLad.x;
+            p.y = canUp ? (activeLad.yBot - 8) : (activeLad.yTop + 8);
+            Sound.climb();
+          }
         };
       }
 
