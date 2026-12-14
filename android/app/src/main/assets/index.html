@@ -2107,7 +2107,7 @@ window.V5_RPG_ASSETS = {
         blackLayer.classList.add('hidden');
         captionBar.classList.remove('hidden');
         document.getElementById('cgSlideTitle').textContent = state.cgPlayer.singleMode
-          ? cg.title
+          ? (!state.cgPlayer.onDone ? `${cg.title} (${state.cgPlayer.slideIdx + 1}/${STORY_CGS.length} · ←/→切图)` : cg.title)
           : `${cg.title} (${state.cgPlayer.slideIdx + 1}/3)`;
         document.getElementById('cgSlideDesc').textContent = cg.desc;
         const isFinalPrologue = !state.cgPlayer.singleMode && state.cgPlayer.slideIdx === 2;
@@ -2796,7 +2796,10 @@ window.V5_RPG_ASSETS = {
 
       if (state.modalView === 'album') {
         wrap.innerHTML = `
-          <div class="text-xs text-amber-200 font-semibold mb-2">📷 航海剧情画册（已解锁 ${STORY_CGS.filter((c) => c.unlocked).length}/${STORY_CGS.length} 幕 · 点击任意插画重温动态过场）</div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span class="text-xs text-amber-200 font-semibold">📷 航海剧情画册（已解锁 ${STORY_CGS.filter((c) => c.unlocked).length}/${STORY_CGS.length} 幕 · 点击任意插画重温动态过场）</span>
+            <button id="btnAlbumReplayPrologue" type="button" class="pixel-pill px-2.5 py-1 rounded text-[11px] font-semibold text-amber-200 hover:brightness-110 shrink-0">▶ 连播三幕序幕</button>
+          </div>
           <div class="grid grid-cols-3 gap-2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
             ${STORY_CGS.map((cg, i) => `
               <button type="button" data-cg-idx="${i}" class="album-cg-btn pixel-slot rounded p-1.5 text-left flex flex-col gap-1">
@@ -2807,6 +2810,13 @@ window.V5_RPG_ASSETS = {
             `).join('')}
           </div>
         `;
+        const replayBtn = wrap.querySelector('#btnAlbumReplayPrologue');
+        if (replayBtn) {
+          replayBtn.addEventListener('click', () => {
+            Sound.talk();
+            startPrologueSequence();
+          });
+        }
         wrap.querySelectorAll('.album-cg-btn').forEach((btn, idx) => {
           const cv = btn.querySelector('.album-cv');
           renderAnimatedPixelScene(cv.getContext('2d'), 320, 180, STORY_CGS[idx].imgKey, state.time);
@@ -6638,6 +6648,26 @@ window.V5_RPG_ASSETS = {
           ctx.fillStyle = `rgba(203, 213, 225, ${(0.18 * (1 - prog)).toFixed(2)})`;
           ctx.fillRect(px, py, sz, Math.max(3, Math.round(sz * 0.7)));
         }
+        // Overhead steel-pipe condensation drips falling onto bilge floor with pure 0° horizontal splash ticks
+        [156, 342, 548, 868].forEach((dx, dIdx) => {
+          const dCycle = (state.time * 0.52 + dIdx * 0.27) % 1;
+          if (dCycle < 0.78) {
+            const fallT = dCycle / 0.78;
+            const dy = Math.round(146 + swayY + fallT * fallT * (308 - swayY));
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.72)';
+            ctx.fillRect(dx, dy, 2, 4);
+            ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+            ctx.fillRect(dx, dy + 2, 2, 2);
+          } else {
+            const splT = (dCycle - 0.78) / 0.22;
+            const splA = (0.72 * (1 - splT)).toFixed(2);
+            const spread = Math.round(2 + splT * 8);
+            ctx.fillStyle = `rgba(186, 230, 253, ${splA})`;
+            ctx.fillRect(dx - spread, 454, 3, 1);
+            ctx.fillRect(dx + spread - 1, 454, 3, 1);
+            ctx.fillRect(dx - Math.round(spread * 0.5), 452 - Math.round(Math.sin(splT * Math.PI) * 4), 2, 2);
+          }
+        });
         if (!state.flags.freedSanqiFromBrig && IMAGES.sanqiCaged) {
           const lf = 0.78 + Math.sin(state.time * 7.4) * 0.14 + Math.cos(state.time * 13.1) * 0.08;
           const lg = ctx.createRadialGradient(772, 416 + swayY, 6, 772, 416 + swayY, 74);
@@ -7123,16 +7153,37 @@ window.V5_RPG_ASSETS = {
       }
       if (IMAGES.propBunk2) ctx.drawImage(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height);
       if (IMAGES.propDistStove) {
-        ctx.drawImage(IMAGES.propDistStove, geo.distX, floorY - IMAGES.propDistStove.height);
+        const stoveTopY = floorY - IMAGES.propDistStove.height;
+        ctx.drawImage(IMAGES.propDistStove, geo.distX, stoveTopY);
+        // Live warm amber firebox glow pulsing inside the distillation stove base
+        const fireFlicker = 0.26 + Math.sin(state.time * 8.5) * 0.08 + Math.cos(state.time * 13.7) * 0.05;
+        const fg = ctx.createRadialGradient(geo.distX + 26, floorY - 14, 2, geo.distX + 26, floorY - 14, 22);
+        fg.addColorStop(0, `rgba(251, 146, 60, ${fireFlicker.toFixed(2)})`);
+        fg.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(geo.distX + 4, floorY - 36, 44, 36);
+        // Rising white/cyan distillation steam wisps from top condenser pipe
+        for (let st = 0; st < 4; st++) {
+          const stP = (state.time * 0.62 + st * 0.25) % 1;
+          const stX = Math.round(geo.distX + 24 + Math.sin(state.time * 3.1 + st * 1.9) * 4);
+          const stY = Math.round(stoveTopY - 2 - stP * 22);
+          const stSz = Math.round(3 + stP * 4);
+          ctx.fillStyle = `rgba(224, 242, 254, ${(0.42 * (1 - stP)).toFixed(2)})`;
+          ctx.fillRect(stX, stY, stSz, Math.max(2, stSz - 1));
+        }
         const totalNowMin = state.dayCount * 1440 + state.clockMinutes;
         if (totalNowMin >= (sb._nextWaterMin || 0)) {
-          const dropBob = Math.round(Math.sin(state.time * 4.0) * 2.5);
-          const dx0 = geo.distX + 38, dy0 = floorY - IMAGES.propDistStove.height - 14 + dropBob;
-          ctx.fillStyle = '#0ea5e9';
-          ctx.fillRect(dx0 - 2, dy0 + 2, 5, 5);
-          ctx.fillRect(dx0 - 1, dy0, 3, 2);
-          ctx.fillStyle = '#e0f2fe';
-          ctx.fillRect(dx0 - 1, dy0 + 3, 2, 2);
+          const dropBob = Math.round(Math.sin(state.time * 4.0) * 2);
+          const plW = 72, plX = geo.distX + 56, plY = stoveTopY + 10 + dropBob;
+          ctx.fillStyle = 'rgba(10, 28, 40, 0.9)';
+          ctx.fillRect(plX, plY, plW, 17);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(plX, plY, 2, 2); ctx.fillRect(plX + plW - 2, plY, 2, 2);
+          ctx.fillRect(plX, plY + 15, 2, 2); ctx.fillRect(plX + plW - 2, plY + 15, 2, 2);
+          ctx.fillStyle = '#bae6fd';
+          ctx.font = 'bold 9px "Inter", "Noto Sans SC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('💧 淡水就绪', plX + plW / 2, plY + 12);
         }
       }
       if (geo.cols >= 4) {
@@ -7768,6 +7819,15 @@ window.V5_RPG_ASSETS = {
         const k = e.key.toLowerCase();
         if (state.titleOpen && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault(); startPrologueSequence(); return;
+        }
+        if (state.cgPlayer.open && state.cgPlayer.singleMode && !state.cgPlayer.onDone && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+          e.preventDefault();
+          const delta = e.key === 'ArrowRight' ? 1 : -1;
+          state.cgPlayer.slideIdx = (state.cgPlayer.slideIdx + delta + STORY_CGS.length) % STORY_CGS.length;
+          state.cgPlayer.phase = 'cg_image';
+          Sound.talk();
+          syncCgOverlayDom();
+          return;
         }
         if (state.cgPlayer.open && (e.key === 'Enter' || e.key === 'ArrowRight')) {
           e.preventDefault(); advanceCgOverlay(); return;
