@@ -1329,8 +1329,10 @@
       state.cgPlayer.singleMode = true;
       state.cgPlayer.onDone = onDoneCallback;
       const cg = STORY_CGS[cgIdx];
-      cg.unlocked = true;
-      saveGameProgress();
+      if (typeof onDoneCallback === 'function') {
+        cg.unlocked = true;
+        saveGameProgress();
+      }
       state.cgPlayer.phase = (!onDoneCallback || !cg.blackText) ? 'cg_image' : 'black_text';
       document.getElementById('cgOverlay').classList.remove('hidden');
       syncCgOverlayDom();
@@ -1340,7 +1342,9 @@
     function syncCgOverlayDom() {
       const cg = STORY_CGS[state.cgPlayer.slideIdx];
       if (!cg) return;
-      cg.unlocked = true;
+      if (!state.cgPlayer.singleMode || typeof state.cgPlayer.onDone === 'function') {
+        cg.unlocked = true;
+      }
 
       const blackLayer = document.getElementById('cgBlackTextLayer');
       const captionBar = document.getElementById('cgCaptionBar');
@@ -4115,13 +4119,15 @@
                   startDialogue([{ speaker: '三七', bust: 2, text: `搭甲板育苗铁盆需要 2块废钢板 + 1罐黑泥土（当前钢:${scrapTotal} 土:${soilTotal}）。` }]);
                 }
               } else if (sb.potPlanted && sb.potGrowth >= 100) {
-                const dest = addItemToPocketOrHold('soup', 1);
+                let dest = addItemToPocketOrHold('soup', 1);
+                if (!dest && addItemToSlots(state.skiffCargoSlots, 'soup', 1)) dest = 'skiff';
                 if (dest) {
                   sb.potPlanted = false; sb.potGrowth = 0;
                   Sound.loot(); renderBottomPocketBar(); saveGameProgress();
-                  showLootToast('soup', dest === 'pocket' ? '+1 (收获鲜菜熬成热汤)' : '+1 (随身已满，热汤已存入主船铁柜)');
+                  const msg = dest === 'pocket' ? '+1 (收获鲜菜熬成热汤)' : (dest === 'hold' ? '+1 (随身已满，热汤已存入主船铁柜)' : '+1 (热汤已存入小船货箱)');
+                  showLootToast('soup', msg);
                 } else {
-                  showLootToast('soup', '随身栏与主船铁柜均已满，请先腾出空位！');
+                  showLootToast('soup', '随身栏、小船货箱与主船铁柜均已满，请先腾出空位！');
                 }
               } else if (!sb.potPlanted) {
                 if (consumeFromPocketOrHold('seeds', 1)) {
@@ -4162,8 +4168,10 @@
                   state.clockMinutes %= 1440;
                 }
                 Sound.loot();
+                renderTopLeftPixelHud();
+                renderBottomPocketBar();
                 saveGameProgress();
-                showLootToast('water', '体力已完全恢复！');
+                showLootToast('bunk_rest', '🛏️ 体力与生命已完全恢复！');
               });
             }
           };
@@ -6627,6 +6635,9 @@
         const k = e.key.toLowerCase();
         if (state.titleOpen && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault(); startPrologueSequence(); return;
+        }
+        if (state.cgPlayer.open && (e.key === 'Enter' || e.key === 'ArrowRight')) {
+          e.preventDefault(); advanceCgOverlay(); return;
         }
         if (e.key === 'Tab' && state.segment === 'mothership' && !state.titleOpen && !state.modalOpen && !state.dialogue.open && !state.sleepAnim.active && !state.cgPlayer.open) {
           e.preventDefault();
