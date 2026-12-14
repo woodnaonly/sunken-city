@@ -517,7 +517,7 @@
           </div>
         </div>
         <div id="spatialGrid" class="grid grid-cols-3 gap-1"></div>
-        <div class="text-[10px] text-slate-400 mt-1 leading-tight">点箱格拿上身 · 点下方随身栏存入箱</div>
+        <div id="spatialHintText" class="text-[10px] text-slate-400 mt-1 leading-tight">点箱格拿上身 · 点下方随身栏存入箱</div>
       </div>
 
       <!-- ================= 5. BOTTOM PERSISTENT ON-PERSON POCKET BAR ================= -->
@@ -1517,6 +1517,24 @@ window.V5_RPG_ASSETS = {
         }
         grid.appendChild(btn);
       });
+      const hasBoxItems = info.slots.some(Boolean);
+      const keepOnPerson = new Set(['water', 'jerky', 'soup']);
+      const fishOnly = state.activeSpatialContainer === 'skiff_bucket';
+      const hasStashEligible = state.pocket.some((s) => s && (fishOnly ? (s.id === 'bass' || s.id === 'snapper') : !keepOnPerson.has(s.id)));
+      const takeBtn = document.getElementById('btnSpatialTakeAll');
+      const stashBtn = document.getElementById('btnSpatialStashAll');
+      if (takeBtn) {
+        takeBtn.disabled = !hasBoxItems;
+        takeBtn.className = `pixel-pill px-1.5 py-0.5 rounded text-[10px] ${hasBoxItems ? 'text-emerald-300' : 'text-slate-500 opacity-50 cursor-not-allowed'}`;
+      }
+      if (stashBtn) {
+        stashBtn.disabled = !hasStashEligible;
+        stashBtn.className = `pixel-pill px-1.5 py-0.5 rounded text-[10px] ${hasStashEligible ? 'text-sky-300' : 'text-slate-500 opacity-50 cursor-not-allowed'}`;
+      }
+      const hintEl = document.getElementById('spatialHintText');
+      if (hintEl) {
+        hintEl.textContent = fishOnly ? '活鱼桶仅收海鱼 · 点鱼格拿上身' : '点箱格拿上身 · 点下方随身栏存入箱';
+      }
     }
 
     function updateSpatialContainerScreenPos() {
@@ -2088,7 +2106,9 @@ window.V5_RPG_ASSETS = {
       } else {
         blackLayer.classList.add('hidden');
         captionBar.classList.remove('hidden');
-        document.getElementById('cgSlideTitle').textContent = cg.title;
+        document.getElementById('cgSlideTitle').textContent = state.cgPlayer.singleMode
+          ? cg.title
+          : `${cg.title} (${state.cgPlayer.slideIdx + 1}/3)`;
         document.getElementById('cgSlideDesc').textContent = cg.desc;
         const isFinalPrologue = !state.cgPlayer.singleMode && state.cgPlayer.slideIdx === 2;
         document.getElementById('nextCgBtn').textContent = state.cgPlayer.singleMode
@@ -6268,16 +6288,35 @@ window.V5_RPG_ASSETS = {
         ctx.drawImage(IMAGES.floatLoot5, fl.spriteCol * 76, 0, 76, 56, sx, fy, 76, 56);
       });
 
-      state.fishSchools.forEach((fs) => {
+      state.fishSchools.forEach((fs, fIdx) => {
         if (fs.used) return;
         const sx = Math.round(fs.x - state.cameraX);
         if (sx < -80 || sx > 1000) return;
-        ctx.strokeStyle = 'rgba(186, 230, 253, 0.78)';
-        const r1 = 10 + ((state.time * 18) % 18);
-        ctx.beginPath(); ctx.ellipse(sx, SEA_LOWER_Y + 4, r1, 4.5, 0, 0, Math.PI * 2); ctx.stroke();
-        const jumpY = Math.abs(Math.sin(state.time * 3.6 + fs.x)) * 15;
-        ctx.fillStyle = '#e0f2fe';
-        ctx.fillRect(sx - 4, Math.round(SEA_LOWER_Y - 2 - jumpY), 9, 3);
+        const isSnapper = fs.itemId === 'snapper';
+        // Pure 0° flat horizontal surface ripple ticks
+        const ripPhase = (state.time * 1.45 + fIdx * 0.37) % 1;
+        const ripSpan = Math.round(10 + ripPhase * 22);
+        ctx.fillStyle = isSnapper
+          ? `rgba(253, 224, 71, ${(0.72 * (1 - ripPhase)).toFixed(2)})`
+          : `rgba(186, 230, 253, ${(0.78 * (1 - ripPhase)).toFixed(2)})`;
+        ctx.fillRect(sx - ripSpan, SEA_LOWER_Y + 3, 6, 2);
+        ctx.fillRect(sx + ripSpan - 6, SEA_LOWER_Y + 3, 6, 2);
+        ctx.fillStyle = `rgba(224, 242, 254, ${(0.45 * (1 - ripPhase)).toFixed(2)})`;
+        ctx.fillRect(sx - Math.round(ripSpan * 0.6), SEA_LOWER_Y + 6, Math.round(ripSpan * 1.2), 1);
+        // Articulated leaping pixel fish (silver-cyan Sea Bass vs crimson-gold rare Red Snapper)
+        const jumpSin = Math.sin(state.time * 3.5 + fs.x * 0.03);
+        const jumpY = Math.abs(jumpSin) * 16;
+        const fy = Math.round(SEA_LOWER_Y - 2 - jumpY);
+        const dir = jumpSin >= 0 ? 1 : -1;
+        ctx.fillStyle = isSnapper ? '#fb7185' : '#7dd3fc';
+        ctx.fillRect(sx - 5, fy - 2, 10, 4);
+        ctx.fillStyle = isSnapper ? '#fde047' : '#e0f2fe';
+        ctx.fillRect(sx - 3, fy - 3, 6, 2); // dorsal crest shimmer
+        ctx.fillStyle = isSnapper ? '#f43f5e' : '#38bdf8';
+        ctx.fillRect(sx - dir * 7, fy - 3, 3, 2); // forked tail upper
+        ctx.fillRect(sx - dir * 7, fy + 1, 3, 2); // forked tail lower
+        ctx.fillStyle = '#09111a';
+        ctx.fillRect(sx + dir * 3, fy - 1, 1, 1); // crisp pixel eye
       });
 
       // Salvage & Fishing Water Splash Droplets
@@ -7692,6 +7731,18 @@ window.V5_RPG_ASSETS = {
         }
         if (state.cgPlayer.open && (e.key === 'Enter' || e.key === 'ArrowRight')) {
           e.preventDefault(); advanceCgOverlay(); return;
+        }
+        if (state.cgPlayer.open && e.key === 'ArrowLeft' && !state.cgPlayer.singleMode) {
+          e.preventDefault();
+          if (state.cgPlayer.phase === 'cg_image' && STORY_CGS[state.cgPlayer.slideIdx]?.blackText) {
+            state.cgPlayer.phase = 'black_text';
+            Sound.talk(); syncCgOverlayDom();
+          } else if (state.cgPlayer.slideIdx > 0) {
+            state.cgPlayer.slideIdx--;
+            state.cgPlayer.phase = 'cg_image';
+            Sound.talk(); syncCgOverlayDom();
+          }
+          return;
         }
         if (e.key === 'Tab' && state.segment === 'mothership' && !state.titleOpen && !state.modalOpen && !state.dialogue.open && !state.sleepAnim.active && !state.cgPlayer.open) {
           e.preventDefault();
