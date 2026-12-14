@@ -2382,16 +2382,26 @@ window.V5_RPG_ASSETS = {
                   renderModalContent(`没有可出售的 ${item.name}`);
                 }
               } else if (state.credits >= item.price) {
-                const buyDest = addItemToPocketOrHold(item.id, 1);
+                let buyDest = '';
+                if (addItemToSlots(state.pocket, item.id, 1)) {
+                  buyDest = 'pocket';
+                } else if (state.segment === 'seg2_homeland' && addItemToSlots(state.skiffCargoSlots, item.id, 1)) {
+                  buyDest = 'skiff';
+                } else if (addItemToSlots(state.shipHoldSlots, item.id, 1)) {
+                  buyDest = 'hold';
+                } else if (addItemToSlots(state.skiffCargoSlots, item.id, 1)) {
+                  buyDest = 'skiff';
+                }
                 if (buyDest) {
                   state.credits -= item.price;
                   state.flags.atollTradedOnce = true;
                   Sound.loot();
                   renderBottomPocketBar();
                   saveGameProgress();
-                  renderModalContent(buyDest === 'hold' ? `购入 ${item.name}（已存入主船铁柜）` : `购入 ${item.name}`);
+                  const destText = buyDest === 'hold' ? '（已存入主船铁柜）' : (buyDest === 'skiff' ? '（已存入小船货箱）' : '');
+                  renderModalContent(`购入 ${item.name}${destText}`);
                 } else {
-                  renderModalContent('随身栏与主船铁柜均已满！');
+                  renderModalContent('随身栏、小船货箱与主船铁柜均已满！');
                 }
               } else {
                 renderModalContent('水币不足！');
@@ -3658,8 +3668,13 @@ window.V5_RPG_ASSETS = {
         state.sleepAnim.timer += dt;
         if (state.sleepAnim.timer >= 2.75 && !state.sleepAnim.fadingTriggered) {
           state.sleepAnim.fadingTriggered = true;
+          const isFirstAtollNight = !state.flags.atollSleptInBed;
+          const nextDayNum = state.dayCount + 1;
+          const curtainMsg = isFirstAtollNight
+            ? '浮筒下的潮声轻拍着集装箱铁壁，小汐拉紧粗布旧被沉沉睡去……\n\n次日清晨 · 环礁码头传来了救起落水漂流者的喧哗声'
+            : `浮筒下的潮声轻拍着集装箱铁壁，一夜安眠……\n\n第 ${nextDayNum} 天清晨 · 环礁杂货铺行市、三层蒸馏器与盆栽菜种已刷新`;
           playTransitionCurtain(
-            '浮筒下的潮声轻拍着集装箱铁壁，小汐拉紧粗布旧被沉沉睡去……\n\n次日清晨 · 环礁码头传来了救起落水漂流者的喧哗声',
+            curtainMsg,
             1500,
             () => {
               state.sleepAnim.active = false;
@@ -3673,10 +3688,17 @@ window.V5_RPG_ASSETS = {
               state.flags.drifterSpawned = true;
               p.mode = 'ground';
               Sound.loot();
+              renderBottomPocketBar();
+              renderTopLeftPixelHud();
               saveGameProgress();
-              startDialogue([
-                { speaker: '小汐', bust: 0, text: '（盖着厚被子美美睡了一觉，体力全满！）右边船壳热汤酒馆前围了不少人，过去找那位刚获救的漂流者听听消息。' }
-              ]);
+              if (isFirstAtollNight) {
+                startDialogue([
+                  { speaker: '小汐', bust: 0, text: '（盖着厚被子美美睡了一觉，体力全满！）右边船壳热汤酒馆前围了不少人，过去找那位刚获救的漂流者听听消息。' }
+                ]);
+              } else {
+                const hotIt = ITEMS_DB[ATOLL_SELLABLE_IDS[(Math.max(1, state.dayCount) - 1) % ATOLL_SELLABLE_IDS.length]];
+                showLootToast('atoll_morning', `🌅 第${state.dayCount}天清晨 · 体力生命全满 · 今日高价收购【${hotIt.name}】`);
+              }
             }
           );
         }
@@ -4064,6 +4086,7 @@ window.V5_RPG_ASSETS = {
             state.sleepAnim.active = true;
             state.sleepAnim.timer = 0;
             state.sleepAnim.fadingTriggered = false;
+            renderBottomPocketBar();
             Sound.talk();
           }
         };
@@ -4161,13 +4184,15 @@ window.V5_RPG_ASSETS = {
               startDialogue([{ speaker: '小汐', bust: 0, text: '今天的公共冷凝淡水已经领过啦，睡一觉到明天或者回主船炉灶蒸馏吧。' }]);
               return;
             }
-            const dest = addItemToPocketOrHold('water', 1);
+            let dest = addItemToPocketOrHold('water', 1);
+            if (!dest && addItemToSlots(state.skiffCargoSlots, 'water', 1)) dest = 'skiff';
             if (dest) {
               state.flags.lastAtollWaterDay = state.dayCount;
               Sound.loot(); renderBottomPocketBar(); saveGameProgress();
-              showLootToast('water', dest === 'pocket' ? '+1 (今日配额装入随身栏)' : '+1 (随身已满，已存入主船铁柜)');
+              const msg = dest === 'pocket' ? '+1 (今日配额装入随身栏)' : (dest === 'hold' ? '+1 (随身已满，已存入主船铁柜)' : '+1 (已存入小船货箱)');
+              showLootToast('water', msg);
             } else {
-              showLootToast('water', '随身栏与主船铁柜均已满，请先腾出空位！');
+              showLootToast('water', '随身栏、小船货箱与主船铁柜均已满，请先腾出空位！');
             }
           }
         };
@@ -4183,11 +4208,13 @@ window.V5_RPG_ASSETS = {
               ]);
               return;
             }
-            const dest = addItemToPocketOrHold('seeds', 1);
+            let dest = addItemToPocketOrHold('seeds', 1);
+            if (!dest && addItemToSlots(state.skiffCargoSlots, 'seeds', 1)) dest = 'skiff';
             if (dest) {
               state.flags.lastAtollSeedDay = state.dayCount;
               Sound.loot(); renderBottomPocketBar(); saveGameProgress();
-              showLootToast('seeds', dest === 'pocket' ? '+1 (今日活性菜种装入随身栏)' : '+1 (随身已满，已存入主船铁柜)');
+              const msg = dest === 'pocket' ? '+1 (今日活性菜种装入随身栏)' : (dest === 'hold' ? '+1 (随身已满，已存入主船铁柜)' : '+1 (已存入小船货箱)');
+              showLootToast('seeds', msg);
             } else {
               showLootToast('seeds', '随身栏与主船铁柜均已满，请先腾出空位！');
             }
