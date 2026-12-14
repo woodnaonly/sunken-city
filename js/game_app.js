@@ -197,9 +197,10 @@
       filter:  { id: 'filter',  icon: 7,  name: '铜网净水滤芯', price: 24, stamina: 0,  desc: '旧世精密滤芯，可在环礁交易换取高额水币。' },
       chart:   { id: 'chart',   icon: 8,  name: '防水海图密封筒', price: 30, stamina: 0, desc: '记录淹没航道水深与洋流坐标的密封筒。' },
       circuit: { id: 'circuit', icon: 9,  name: '旧世电路模块', price: 26, stamina: 0,  desc: '仪器残箱拆出的精密控制模块。' },
-      shell:   { id: 'shell',   icon: 10, name: '黄铜破甲炮弹', price: 20, stamina: 0,  desc: '鱼叉主炮定装破甲弹，可击穿海盗船轮机舱。' },
+      shell:   { id: 'shell',   icon: 10, name: '黄铜破甲炮弹', price: 20, stamina: 0,  desc: '鱼叉主炮定装破甲弹，战区打捞后也可在环礁杂货铺高价出售。' },
       soup:    { id: 'soup',    icon: 11, name: '热气海鲜蔬菜汤', price: 42, stamina: 55, desc: '主船炉灶熬制的热汤，点击随身栏直接饮用+55体力！' }
     };
+    const ATOLL_SELLABLE_IDS = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter', 'shell'];
 
     const REGION_THEMES = {
       cliff_storm: {
@@ -1584,7 +1585,7 @@
       if (state.modalView === 'bag' || state.modalView === 'shop') {
         const isShop = state.modalView === 'shop';
         if (isShop) {
-          const sellableIds = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'];
+          const sellableIds = ATOLL_SELLABLE_IDS;
           const allTradePools = [state.pocket, state.skiffCargoSlots, state.skiffFishSlots, state.shipHoldSlots];
           const hotSellId = sellableIds[(Math.max(1, state.dayCount) - 1) % sellableIds.length];
           const hotItem = ITEMS_DB[hotSellId];
@@ -3232,7 +3233,7 @@
         state.nearPrompt = {
           worldX: 2700, worldY: ATOLL_T1_Y - 88, label: '[E] 环礁悬赏布告栏（今日高价行市）',
           onTrigger: () => {
-            const sellIds = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'];
+            const sellIds = ATOLL_SELLABLE_IDS;
             const hotIt = ITEMS_DB[sellIds[(Math.max(1, state.dayCount) - 1) % sellIds.length]];
             const foundCnt = Array.isArray(state.starterBoat.discoveredLandmarks) ? state.starterBoat.discoveredLandmarks.length : 3;
             startDialogue([
@@ -3281,7 +3282,7 @@
         state.nearPrompt = {
           worldX: 3840, worldY: ATOLL_T2_Y - 88, label: '[E] 船壳热汤酒馆（热鱼汤与海域奇闻）',
           onTrigger: () => {
-            const sellIds = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'];
+            const sellIds = ATOLL_SELLABLE_IDS;
             const hotIt = ITEMS_DB[sellIds[(Math.max(1, state.dayCount) - 1) % sellIds.length]];
             const discovered = Array.isArray(state.starterBoat.discoveredLandmarks) ? state.starterBoat.discoveredLandmarks : ['shallows', 'atoll', 'battle'];
             const nextUndiscovered = SEA_MAP_LANDMARKS.find((lm) => !discovered.includes(lm.id));
@@ -4012,6 +4013,10 @@
                 state.stamina = state.maxStamina;
                 state.hp = state.maxHp;
                 state.clockMinutes += 360;
+                if (state.clockMinutes >= 1440) {
+                  state.dayCount += Math.floor(state.clockMinutes / 1440);
+                  state.clockMinutes %= 1440;
+                }
                 Sound.loot();
                 saveGameProgress();
                 showLootToast('water', '体力已完全恢复！');
@@ -4025,15 +4030,24 @@
             worldX: geo.distX + 42, worldY: geo.lowerFloorY - 78,
             label: distillReady ? '[E] 蒸馏炉灶（取冷凝淡水 / 鲜鱼熬热汤）' : '[E] 蒸馏炉灶（鲜鱼熬热汤 · 冷凝水蓄积中）',
             onTrigger: () => {
-              const hasFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass')
-                + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') > 0;
+              const hasFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass')
+                + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') + countItemInSlots(state.skiffFishSlots, 'snapper') > 0;
               if (hasFish) {
-                const dest = addItemToPocketOrHold('soup', 1);
+                let usedFishId = null;
+                let usedFromSkiff = false;
+                if (consumeFromPocketOrHold('bass', 1)) usedFishId = 'bass';
+                else if (consumeItemFromSlots(state.skiffFishSlots, 'bass', 1)) { usedFishId = 'bass'; usedFromSkiff = true; }
+                else if (consumeFromPocketOrHold('snapper', 1)) usedFishId = 'snapper';
+                else if (consumeItemFromSlots(state.skiffFishSlots, 'snapper', 1)) { usedFishId = 'snapper'; usedFromSkiff = true; }
+                const dest = usedFishId ? addItemToPocketOrHold('soup', 1) : null;
                 if (dest) {
-                  if (!consumeFromPocketOrHold('bass', 1)) consumeFromPocketOrHold('snapper', 1);
                   Sound.critLoot(); renderBottomPocketBar(); saveGameProgress();
                   showLootToast('soup', dest === 'pocket' ? '+1 (鲜鱼热汤装入随身栏)' : '+1 (热汤已存入主船铁柜)');
                 } else {
+                  if (usedFishId) {
+                    if (usedFromSkiff) addItemToSlots(state.skiffFishSlots, usedFishId, 1);
+                    else addItemToPocketOrHold(usedFishId, 1);
+                  }
                   showLootToast('soup', '随身栏与主船铁柜均已满！');
                 }
               } else if (distillReady) {
@@ -5357,7 +5371,7 @@
       drawNpcWithBreath(0, 2310 - state.cameraX, ATOLL_T1_Y, state.player.x < 2310 ? -1 : 1, 1, 0.4);
       drawNpcWithBreath(4, 3085 - state.cameraX, ATOLL_T2_Y, state.player.x < 3085 ? -1 : 1, 1, 1.8);
       if (!state.dialogue.open && !state.modalOpen && !state.sleepAnim.active) {
-        const sellIds = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter'];
+        const sellIds = ATOLL_SELLABLE_IDS;
         const todayHot = ITEMS_DB[sellIds[(Math.max(1, state.dayCount) - 1) % sellIds.length]];
         const npcBubbles = [
           { x: 2310, y: ATOLL_T1_Y - 104, text: '鲁伯：浮筒铆钉刚焊牢，出海放心！' },
