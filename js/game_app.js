@@ -5332,6 +5332,31 @@
             ctx.fillRect(kx, ky, Math.max(3, Math.round(11 * (1 - ph))), 2);
           }
         }
+        const skHour = (state.clockMinutes % 1440) / 60;
+        const skDim = (skHour >= 18.0 || skHour < 6.4) || (WEATHERS[state.weatherIdx] && WEATHERS[state.weatherIdx].night > 0.15);
+        if (skDim) {
+          // Warm bow searchlight cone illuminating water ahead at dusk/night
+          const hlX = skLeft + 394, hlY = skTop + 76;
+          const beamG = ctx.createLinearGradient(hlX, hlY, hlX + 145, hlY + 38);
+          beamG.addColorStop(0, 'rgba(254, 240, 138, 0.42)');
+          beamG.addColorStop(1, 'rgba(254, 240, 138, 0)');
+          ctx.fillStyle = beamG;
+          ctx.beginPath();
+          ctx.moveTo(hlX, hlY - 4);
+          ctx.lineTo(hlX + 148, hlY + 18);
+          ctx.lineTo(hlX + 132, hlY + 56);
+          ctx.lineTo(hlX, hlY + 8);
+          ctx.closePath();
+          ctx.fill();
+          // Warm amber stern mast navigation lantern (when red alarm isn't overriding)
+          if (!state.flags.pirateWarningActive) {
+            const sg = ctx.createRadialGradient(skLeft + 40, skTop + 14, 2, skLeft + 40, skTop + 14, 28);
+            sg.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
+            sg.addColorStop(1, 'rgba(253, 224, 71, 0)');
+            ctx.fillStyle = sg;
+            ctx.fillRect(skLeft + 12, skTop - 14, 56, 56);
+          }
+        }
         if (state.flags.pirateWarningActive && Math.floor(state.time * 8) % 2 === 0) {
           const rg = ctx.createRadialGradient(skLeft + 40, skTop + 12, 3, skLeft + 40, skTop + 12, 38);
           rg.addColorStop(0, 'rgba(239, 68, 68, 0.92)');
@@ -5364,6 +5389,17 @@
           ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
           ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.quadraticCurveTo(tipX + 28, tipY + 42, lineEndX, lineEndY); ctx.stroke();
+          // Pixel red-white fishing bobber & 0-degree horizontal splash ripples
+          const bobDip = Math.round(Math.sin(state.time * 11) * 1.8);
+          const bxBob = Math.round(lineEndX), byBob = Math.round(lineEndY + bobDip);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(bxBob - 2, byBob - 4, 4, 3);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(bxBob - 2, byBob - 1, 4, 2);
+          const rPh = (state.time * 2.2) % 1;
+          const rW = Math.round(8 + rPh * 18);
+          ctx.fillStyle = `rgba(224, 242, 254, ${(0.72 * (1 - rPh)).toFixed(2)})`;
+          ctx.fillRect(bxBob - Math.floor(rW / 2), Math.round(lineEndY + 2), rW, 2);
 
           if (state.fishingGame.active) {
             const fg = state.fishingGame;
@@ -6107,16 +6143,19 @@
         ctx.fillRect(bx + 9, deckY - 12, 3, 3);
         ctx.fillRect(bx + 2, deckY - 5, 3, 3);
         ctx.fillRect(bx + 9, deckY - 5, 3, 3);
-        const px = bx - 54, py = deckY - 44 + bob;
-        ctx.fillStyle = 'rgba(17, 24, 33, 0.88)';
-        ctx.fillRect(px, py, 122, 20);
-        ctx.fillStyle = '#d9a441';
-        ctx.fillRect(px, py, 2, 2); ctx.fillRect(px + 120, py, 2, 2);
-        ctx.fillRect(px, py + 18, 2, 2); ctx.fillRect(px + 120, py + 18, 2, 2);
-        ctx.fillStyle = '#fde68a';
+        const scrapNow = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap') + countItemInSlots(state.skiffCargoSlots, 'scrap');
+        const bayReady = scrapNow >= 6;
+        const plaqueW = bayReady ? 136 : 144;
+        const px = bx - Math.round(plaqueW / 2) + 8, py = deckY + 14 + Math.round(bob * 0.4);
+        ctx.fillStyle = bayReady ? 'rgba(10, 32, 28, 0.92)' : 'rgba(17, 24, 33, 0.88)';
+        ctx.fillRect(px, py, plaqueW, 20);
+        ctx.fillStyle = bayReady ? '#34d399' : '#d9a441';
+        ctx.fillRect(px, py, 2, 2); ctx.fillRect(px + plaqueW - 2, py, 2, 2);
+        ctx.fillRect(px, py + 18, 2, 2); ctx.fillRect(px + plaqueW - 2, py + 18, 2, 2);
+        ctx.fillStyle = bayReady ? '#6ee7b7' : '#fde68a';
         ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('🔧 船首可扩建第4舱', px + 61, py + 14);
+        ctx.fillText(bayReady ? '✅ 船首可扩建第4舱！' : `🔧 扩建第4舱 (${scrapNow}/6废钢)`, px + plaqueW / 2, py + 14);
       }
       if (IMAGES.propBunk2) ctx.drawImage(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height);
       if (IMAGES.propDistStove) {
