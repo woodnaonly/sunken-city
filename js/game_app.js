@@ -1820,11 +1820,24 @@
 
       if (state.modalView === 'journal') {
         const disc = Array.isArray(state.starterBoat.discoveredLandmarks) ? state.starterBoat.discoveredLandmarks : ['shallows', 'atoll', 'battle'];
+        const podsDone = DIVE_CACHES.filter((d) => d.used).length;
+        const fishedCnt = state.flags.seg2FishedCount || 0;
+        const cgsUnlocked = STORY_CGS.filter((c) => c.unlocked).length;
         wrap.innerHTML = `
-          <div class="flex flex-col gap-2.5 text-xs">
+          <div class="flex flex-col gap-2 text-xs">
             <div class="pixel-slot rounded p-2.5">
-              <div class="text-amber-300 font-bold mb-0.5">📌 当前行动目标</div>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-0.5">
+                <span class="text-amber-300 font-bold">📌 当前行动目标</span>
+                <span class="text-[11px] text-slate-400">第 ${state.dayCount} 天 · 🪙${state.credits}</span>
+              </div>
               <div class="text-sm text-slate-100 font-medium">${getActiveObjectiveText()}</div>
+              <div class="flex flex-wrap gap-1.5 mt-2 text-[10px]">
+                <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 ${podsDone >= DIVE_CACHES.length ? 'text-emerald-300 font-bold' : 'text-sky-200'}">🤿 深潜补给舱 ${podsDone}/${DIVE_CACHES.length}</span>
+                <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 text-amber-200">🎣 累计海钓 ${fishedCnt} 次</span>
+                <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 ${disc.length >= SEA_MAP_LANDMARKS.length ? 'text-emerald-300 font-bold' : 'text-sky-200'}">🧭 迷雾海图 ${disc.length}/${SEA_MAP_LANDMARKS.length}</span>
+                <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 ${state.starterBoat.hullCols >= 4 ? 'text-emerald-300 font-bold' : 'text-amber-200'}">🚢 起始船舱段 ${state.starterBoat.hullCols}/4</span>
+                <span class="px-2 py-0.5 rounded bg-[#0c131c]/90 text-slate-300">📷 剧情画册 ${cgsUnlocked}/${STORY_CGS.length}</span>
+              </div>
             </div>
             <div class="pixel-slot rounded p-2.5">
               <div class="flex items-center justify-between mb-1.5">
@@ -5970,6 +5983,8 @@
         } else if (state.segment === 'seg2_homeland') {
           drawWarmHalo(Math.round(state.skiff.x - 180 - state.cameraX), SEA_MAIN_Y - 122, 46);
           [2148, 2530, 2970, 2410, 2860].forEach((lx) => drawWarmHalo(Math.round(lx - state.cameraX), ATOLL_T1_Y - 62, 72));
+          [2975, 3355, 3840].forEach((lx) => drawWarmHalo(Math.round(lx - state.cameraX), ATOLL_T2_Y - 54, 78));
+          drawWarmHalo(Math.round(3720 - state.cameraX), ATOLL_T3_Y - 46, 56);
         }
         ctx.restore();
       }
@@ -6269,10 +6284,10 @@
             closeDialogue();
             pendingFns.forEach((fn) => fn());
           }
-        } else if (state.dialogue.open && state.dialogue.choices && ['1', '2', '3'].includes(k)) {
+        } else if (state.dialogue.open && state.dialogue.choices && ['1', '2', '3', '4', '5'].includes(k)) {
           const ch = state.dialogue.choices[parseInt(k, 10) - 1];
           if (ch) { Sound.talk(); closeDialogue(); if (typeof ch.onPick === 'function') ch.onPick(); }
-        } else if (!state.titleOpen && !state.cgPlayer.open && !state.modalOpen && !state.dialogue.open && !state.sleepAnim.active && /^[1-8]$/.test(k)) {
+        } else if (!state.titleOpen && !state.cgPlayer.open && !state.modalOpen && !state.dialogue.open && !state.sleepAnim.active && !state.fishingGame.active && !state.cannonAim.active && /^[1-8]$/.test(k)) {
           const slotIdx = parseInt(k, 10) - 1;
           const slotBtns = document.querySelectorAll('#bottomPocketBar button');
           if (slotBtns[slotIdx]) {
