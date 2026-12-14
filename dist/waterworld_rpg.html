@@ -799,9 +799,12 @@ window.V5_RPG_ASSETS = {
     // ============================================================================
     // 2. WEB AUDIO SYNTHESIZER
     // ============================================================================
+    const MUTE_STORAGE_KEY = 'waterworld_rpg_muted';
+    let initialMuted = false;
+    try { initialMuted = window.localStorage.getItem(MUTE_STORAGE_KEY) === '1'; } catch (_) {}
     const Sound = {
       ctx: null,
-      muted: false,
+      muted: initialMuted,
       unlock() {
         if (!this.ctx) {
           const AC = window.AudioContext || window.webkitAudioContext;
@@ -2774,17 +2777,24 @@ window.V5_RPG_ASSETS = {
       }
 
       if (state.modalView === 'settings') {
+        const savedMeta = readSavedMeta();
+        const savedLabel = savedMeta
+          ? `<span class="text-emerald-300 font-semibold">当前存档：第${savedMeta.dayCount || 1}天 · ${SEGMENT_LABELS[savedMeta.segment] || '海上航程'}</span>`
+          : `<span class="text-slate-400">暂无本地存档</span>`;
         wrap.innerHTML = `
           <div class="flex flex-col gap-3 text-xs">
-            <div class="pixel-slot rounded p-3 flex items-center justify-between">
+            <div class="pixel-slot rounded p-3 flex items-center justify-between gap-2">
               <span>🔊 Web Audio 实时水花、气泡、脚步、海浪雨声与深潜声学音效</span>
-              <button id="modalMuteToggle" type="button" class="pixel-pill px-3 py-1 rounded">${Sound.muted ? '已静音' : '已开启'}</button>
+              <button id="modalMuteToggle" type="button" class="pixel-pill px-3 py-1 rounded shrink-0">${Sound.muted ? '🔇 已静音' : '🔊 已开启'}</button>
             </div>
-            <div class="pixel-slot rounded p-3 flex items-center justify-between">
-              <span>💾 本地航程自动存档（保存船体扩建、三分离仓库、海图迷雾与CG进度）</span>
-              <div class="flex items-center gap-1.5">
+            <div class="pixel-slot rounded p-3 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div>💾 本地航程自动存档（船体扩建、三分离仓库、海图迷雾与CG进度）</div>
+                <div id="modalSaveStatusLine" class="text-[11px] mt-0.5">${savedLabel}</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
                 <button id="modalSaveNowBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-emerald-300">立即保存</button>
-                <button id="modalResetSaveBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-amber-200">清除存档</button>
+                <button id="modalResetSaveBtn" type="button" ${savedMeta ? '' : 'disabled'} class="pixel-pill px-2.5 py-1 rounded ${savedMeta ? 'text-amber-200' : 'text-slate-500 opacity-55 cursor-not-allowed'}">清除存档</button>
               </div>
             </div>
             <div class="pixel-slot rounded p-3">
@@ -2804,11 +2814,13 @@ window.V5_RPG_ASSETS = {
         `;
         wrap.querySelector('#modalMuteToggle').addEventListener('click', () => {
           Sound.muted = !Sound.muted;
+          try { window.localStorage.setItem(MUTE_STORAGE_KEY, Sound.muted ? '1' : '0'); } catch (_) {}
           document.getElementById('btnAudio').textContent = Sound.muted ? '🔇' : '🔊';
           renderModalContent();
         });
         wrap.querySelector('#modalSaveNowBtn').addEventListener('click', () => {
-          saveGameProgress(); Sound.critLoot(); showLootToast('manual_save', '已手动保存当前航程进度');
+          saveGameProgress(); syncTitleContinueButton(); Sound.critLoot(); showLootToast('manual_save', '已手动保存当前航程进度');
+          renderModalContent();
         });
         const resetSaveBtn = wrap.querySelector('#modalResetSaveBtn');
         let resetConfirmTimer = null;
@@ -2833,7 +2845,7 @@ window.V5_RPG_ASSETS = {
           resetSaveBtn.textContent = '清除存档';
           resetSaveBtn.classList.remove('text-rose-300', 'font-bold');
           resetSaveBtn.classList.add('text-amber-200');
-          clearSavedGameProgress(); Sound.talk(); showLootToast('reset_save', '已清除本地存档记录');
+          clearSavedGameProgress(); Sound.talk(); showLootToast('reset_save', '已清除本地存档记录'); renderModalContent();
         });
         wrap.querySelectorAll('.mjump-btn').forEach((b) => {
           b.addEventListener('click', () => { closeModal(); jumpToChapter(b.dataset.mjump); });
@@ -6135,12 +6147,46 @@ window.V5_RPG_ASSETS = {
       if (state.pirateChaser.active && IMAGES.pirateHull) {
         const px = Math.round(state.pirateChaser.x - 198 - state.cameraX);
         const py = SEA_MAIN_Y - 214 + Math.round(Math.sin(state.time * 3) * 3);
+        // Dark diesel exhaust smoke puffs trailing behind the pursuing gunboat funnel
+        for (let si = 0; si < 6; si++) {
+          const prog = (state.time * 0.72 + si * 0.166) % 1;
+          const sx = Math.round(px + 150 - prog * 92 + Math.sin(state.time * 4 + si) * 5);
+          const sy = Math.round(py + 62 - prog * 54);
+          const ssz = Math.round(7 + prog * 10);
+          ctx.fillStyle = `rgba(24, 30, 40, ${(0.52 * (1 - prog * 0.85)).toFixed(2)})`;
+          ctx.fillRect(sx, sy, ssz, Math.round(ssz * 0.78));
+        }
         ctx.save();
         ctx.translate(px + 198, py);
         ctx.scale(-1, 1);
         ctx.drawImage(IMAGES.pirateHull, -198, 0, 396, 295);
         if (IMAGES.flagL1) ctx.drawImage(IMAGES.flagL1, -198 + 242, 6);
         ctx.restore();
+        // Menacing crimson forward searchlight cone sweeping ahead of the chaser bow
+        const bowX = px + 368, bowY = py + 156;
+        const sweepY = Math.round(Math.sin(state.time * 4.2) * 18);
+        const redBeam = ctx.createLinearGradient(bowX, bowY, bowX + 190, bowY + 34 + sweepY);
+        redBeam.addColorStop(0, 'rgba(239, 68, 68, 0.44)');
+        redBeam.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = redBeam;
+        ctx.beginPath();
+        ctx.moveTo(bowX, bowY - 4);
+        ctx.lineTo(bowX + 190, bowY - 12 + sweepY);
+        ctx.lineTo(bowX + 190, bowY + 62 + sweepY);
+        ctx.lineTo(bowX, bowY + 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fca5a5';
+        ctx.fillRect(bowX - 3, bowY - 3, 5, 5);
+        // Turbulent 0° bow wave spray & white-water wake droplets at waterline
+        const chWl = SEA_MAIN_Y + 4;
+        for (let wi = 0; wi < 8; wi++) {
+          const ph = (state.time * 3.4 + wi * 0.25) % 1;
+          const wx = Math.round(bowX + 10 - ph * 38);
+          const wy = Math.round(chWl - Math.sin(ph * Math.PI) * (12 + (wi % 3) * 5));
+          ctx.fillStyle = `rgba(224, 242, 254, ${(0.82 * (1 - ph)).toFixed(2)})`;
+          ctx.fillRect(wx, wy, 4, 3);
+        }
       }
 
       const p = state.player;
@@ -7577,11 +7623,17 @@ window.V5_RPG_ASSETS = {
         });
       });
 
-      document.getElementById('btnAudio').addEventListener('click', (e) => {
-        Sound.unlock();
-        Sound.muted = !Sound.muted;
-        e.currentTarget.textContent = Sound.muted ? '🔇' : '🔊';
-      });
+      const btnAudioEl = document.getElementById('btnAudio');
+      if (btnAudioEl) {
+        btnAudioEl.textContent = Sound.muted ? '🔇' : '🔊';
+        btnAudioEl.addEventListener('click', (e) => {
+          Sound.unlock();
+          Sound.muted = !Sound.muted;
+          try { window.localStorage.setItem(MUTE_STORAGE_KEY, Sound.muted ? '1' : '0'); } catch (_) {}
+          e.currentTarget.textContent = Sound.muted ? '🔇' : '🔊';
+          if (state.modalOpen && state.modalView === 'settings') renderModalContent();
+        });
+      }
 
       canvas.addEventListener('click', (e) => {
         Sound.unlock();
