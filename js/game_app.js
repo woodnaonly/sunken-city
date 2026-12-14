@@ -1627,6 +1627,8 @@
           const countAcrossAll = (id) => allTradePools.reduce((sum, arr) => sum + countItemInSlots(arr, id), 0);
           const totalSellableQty = sellableIds.reduce((acc, id) => acc + countAcrossAll(id), 0);
           const totalSellableEarn = sellableIds.reduce((acc, id) => acc + countAcrossAll(id) * getSellPrice(ITEMS_DB[id]), 0);
+          const needExpandScrap = Boolean(state.flags.mothershipUnlocked) && (state.starterBoat.hullCols || 3) < 4;
+          const heldScrapQty = countAcrossAll('scrap');
 
           wrap.innerHTML = `
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
@@ -1637,7 +1639,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 text-xs text-amber-200/90">
               <span id="shopInspectHint">倒挂行情：淡水与黑泥土昂贵，海鱼/废钢/电路（含主船铁柜）点击即售。</span>
               <div class="flex items-center gap-2">
-                <button id="shopSellAllBtn" type="button" class="pixel-pill px-2.5 py-1 rounded text-emerald-300">${totalSellableQty > 0 ? `一键卖出 ${totalSellableQty}件 (+🪙${totalSellableEarn})` : '无可售物资'}</button>
+                <button id="shopSellAllBtn" type="button" ${totalSellableQty > 0 ? '' : 'disabled'} class="pixel-pill px-2.5 py-1 rounded ${totalSellableQty > 0 ? 'text-emerald-300' : 'text-slate-500 opacity-55 cursor-not-allowed'}">${totalSellableQty > 0 ? `一键卖出 ${totalSellableQty}件 (+🪙${totalSellableEarn})${(needExpandScrap && heldScrapQty > 0) ? ` · 含${heldScrapQty}废钢` : ''}` : '无可售物资'}</button>
                 <button id="shopDoneBtn" type="button" class="pixel-pill active px-3 py-1 rounded">完成交易</button>
               </div>
             </div>
@@ -1656,7 +1658,7 @@
             btn.innerHTML = `
               <canvas width="40" height="40" class="pixel-img w-8 h-8 shrink-0"></canvas>
               <div class="min-w-0 flex-1">
-                <div class="text-xs font-semibold text-amber-100 truncate">${item.name}${isHot ? ' 🔥' : ''}</div>
+                <div class="text-xs font-semibold text-amber-100 truncate">${item.name}${isHot ? ' 🔥' : ''}${(item.id === 'scrap' && needExpandScrap) ? ' <span class="text-[9px] text-amber-300">[扩舱用]</span>' : ''}</div>
                 <div class="text-[10px] ${isHot ? 'text-amber-300 font-bold' : (isSellable ? 'text-emerald-300' : 'text-sky-300')}">${isSellable ? `售+🪙${effPrice}` : `买-🪙${effPrice}`} · 持:${cnt}</div>
               </div>
             `;
@@ -1675,6 +1677,7 @@
                   state.flags.atollTradedOnce = true;
                   Sound.loot();
                   renderBottomPocketBar();
+                  renderTopLeftPixelHud();
                   saveGameProgress();
                   renderModalContent(`卖出 ${item.name} +🪙${effPrice}`);
                 } else {
@@ -1696,6 +1699,7 @@
                   state.flags.atollTradedOnce = true;
                   Sound.loot();
                   renderBottomPocketBar();
+                  renderTopLeftPixelHud();
                   saveGameProgress();
                   const destText = buyDest === 'hold' ? '（已存入主船铁柜）' : (buyDest === 'skiff' ? '（已存入小船货箱）' : '');
                   renderModalContent(`购入 ${item.name}${destText}`);
@@ -1728,6 +1732,7 @@
               state.flags.atollTradedOnce = true;
               Sound.critLoot();
               renderBottomPocketBar();
+              renderTopLeftPixelHud();
               saveGameProgress();
               renderModalContent(`一键卖出 ${soldCount} 件物资 +🪙${earned}`);
             } else {
@@ -5840,6 +5845,34 @@
         if (IMAGES.flagL2) ctx.drawImage(IMAGES.flagL2, ex + 155, ey + 4, 30, 22);
         ctx.restore();
 
+        if (state.flags.enemyPirateBurning) {
+          const fx = ex + 132, fy = ey + 86;
+          const flick = 0.78 + 0.22 * Math.sin(state.time * 9.5);
+          const fg = ctx.createRadialGradient(fx, fy, 4, fx, fy, 52);
+          fg.addColorStop(0, `rgba(251, 146, 60, ${(0.42 * flick).toFixed(2)})`);
+          fg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = fg;
+          ctx.fillRect(fx - 52, fy - 52, 104, 104);
+          // Rising dark smoke puffs from crippled steam engine room
+          for (let si = 0; si < 7; si++) {
+            const prog = (state.time * 0.48 + si * 0.143) % 1;
+            const sx = Math.round(fx - 8 + prog * 28 + Math.sin(state.time * 3.1 + si * 1.9) * 8);
+            const sy = Math.round(fy - 10 - prog * 92);
+            const ssz = Math.round(7 + prog * 11);
+            ctx.fillStyle = `rgba(30, 36, 46, ${(0.52 * (1 - prog * 0.85)).toFixed(2)})`;
+            ctx.fillRect(sx, sy, ssz, Math.round(ssz * 0.8));
+          }
+          // Flickering pixel fire tongues & rising orange-gold embers
+          for (let ei = 0; ei < 9; ei++) {
+            const prog = (state.time * 0.85 + ei * 0.111) % 1;
+            const ex0 = Math.round(fx - 18 + ((ei * 13) % 38) + Math.sin(state.time * 6 + ei) * 5);
+            const ey0 = Math.round(fy - prog * 74);
+            ctx.fillStyle = ei % 2 === 0
+              ? `rgba(253, 224, 71, ${(0.88 * (1 - prog)).toFixed(2)})`
+              : `rgba(249, 115, 22, ${(0.82 * (1 - prog)).toFixed(2)})`;
+            ctx.fillRect(ex0, ey0, ei % 3 === 0 ? 3 : 2, ei % 3 === 0 ? 3 : 2);
+          }
+        }
         // Ocean wave band & white hull wake foam separating rival ship (y=344) from our foreground railing (y=361)!
         ctx.fillStyle = 'rgba(253, 224, 171, 0.55)';
         for (let wx = ex - 6; wx < ex + 254; wx += 18) {
