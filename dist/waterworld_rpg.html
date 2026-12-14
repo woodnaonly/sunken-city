@@ -2834,7 +2834,7 @@ window.V5_RPG_ASSETS = {
         return;
       }
       state.floatingLoots = [
-        { id: 'fl1', spriteCol: 0, itemId: 'water',   x: 520,  used: false, name: '蓝色塑料淡水桶' },
+        { id: 'fl1', spriteCol: 0, itemId: 'water',   x: regionTheme === 'shallows' ? 685 : 520, used: false, name: '蓝色塑料淡水桶' },
         { id: 'fl2', spriteCol: 1, itemId: 'scrap',   x: 890,  used: false, name: '缠网废钢齿轮' },
         { id: 'fl3', spriteCol: 2, itemId: 'chart',   x: 1240, used: false, name: '防水海图密封筒' },
         { id: 'fl4', spriteCol: 3, itemId: 'circuit', x: 1540, used: false, name: '军绿电子仪器箱' },
@@ -3007,11 +3007,14 @@ window.V5_RPG_ASSETS = {
       }
 
       if (key === 'mothership') {
+        const firstUnlock = !state.flags.mothershipUnlocked;
         state.segment = 'mothership';
         state.flags.mothershipUnlocked = true;
         state.sanqiWearingJacket = true;
-        state.weatherIdx = 0;
-        state.clockMinutes = 9 * 60 + 30;
+        if (firstUnlock) {
+          state.weatherIdx = 0;
+          state.clockMinutes = 9 * 60 + 30;
+        }
         state.cameraX = 0; state.cameraY = 0;
         // Point 4: Default RPG Control = Xiaoxi on Upper Deck, Partner AI = Sanqi inside Lower Cabin!
         state.heroId = 'xiaoxi';
@@ -4489,24 +4492,39 @@ window.V5_RPG_ASSETS = {
         const soilTotal = countItemInSlots(state.pocket, 'soil') + countItemInSlots(state.shipHoldSlots, 'soil');
 
         if (onUpper && p.x <= geo.cabinX0 + 18) {
+          const atAtollHere = Math.hypot(sb.mapX - 232, sb.mapY - 238) < 34;
+          const regName = sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '外海';
           state.nearPrompt = {
-            worldX: geo.x0 + 115, worldY: geo.upperDeckY - 78, label: '[E] 乘尾吊小船下海探索',
+            worldX: geo.x0 + 115, worldY: geo.upperDeckY - 78,
+            label: atAtollHere ? '[E] 乘尾吊小船登岸（锈锚环礁）' : `[E] 乘尾吊小船下海探索（${regName}）`,
             onTrigger: () => {
               Sound.loot();
-              const atAtoll = Math.hypot(sb.mapX - 232, sb.mapY - 238) < 34;
-              if (atAtoll) jumpToChapter('seg2_atoll');
-              else {
-                state.segment = 'seg2_homeland';
-                state.heroId = 'xiaoxi';
+              state.segment = 'seg2_homeland';
+              state.heroId = 'xiaoxi';
+              state.partner.active = false;
+              state.player.mode = 'ground';
+              state.cameraY = 0;
+              state.pirateChaser.active = false;
+              state.flags.pirateWarningActive = false;
+              state.skiff.fromMothership = !atAtollHere;
+              if (atAtollHere) {
+                populateSeaLootAndFish('atoll_bay');
+                state.skiff.aboard = false;
+                state.skiff.steering = false;
+                state.skiff.x = 1885;
+                state.player.x = 2230;
+                state.player.y = ATOLL_T1_Y;
+                state.cameraX = 2000;
+              } else {
                 populateSeaLootAndFish(sb.regionThemeKey);
                 state.skiff.aboard = true;
-                state.skiff.fromMothership = true;
                 state.skiff.x = 695;
                 state.skiff.localX = -132;
                 state.skiff.steering = true;
                 state.cameraX = 0;
-                renderBottomPocketBar();
               }
+              renderBottomPocketBar();
+              saveGameProgress();
             }
           };
         } else if (onUpper && Math.abs(p.x - (geo.helmX - 10)) <= 36) {
