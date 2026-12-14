@@ -993,6 +993,7 @@
       state.heroId = targetHeroId;
       Sound.talk();
       syncDualHeroSwitcherDom();
+      saveGameProgress();
       showLootToast('hero_switch', `已切换操控：${targetHeroId === 'xiaoxi' ? '小汐' : '三七'}`);
     }
 
@@ -1243,7 +1244,24 @@
         state.skiff.x = data.skiff.x || state.skiff.x;
         state.skiff.localX = data.skiff.localX || state.skiff.localX;
         state.skiff.fromMothership = Boolean(data.skiff.fromMothership);
+        if (state.skiff.fromMothership) {
+          populateSeaLootAndFish(state.starterBoat.regionThemeKey);
+        }
       }
+      if (state.segment === 'mothership') {
+        const geo = getStarterBoatGeometry();
+        const playerOnLower = Math.abs(state.player.y - geo.lowerFloorY) < 28;
+        if (playerOnLower) {
+          state.partner.y = geo.upperDeckY;
+          state.partner.deck = 0;
+          state.partner.targetDeck = 0;
+          state.partner.x = geo.helmX - 24;
+          state.partner.task = '🧭 协助瞭望';
+        }
+        state.partner.x = Math.max(geo.cabinX0 + 36, Math.min(geo.cabinX0 + geo.cols * 128 - 36, state.partner.x));
+        state.partner.targetX = state.partner.x;
+      }
+      syncDualHeroSwitcherDom();
       renderBottomPocketBar();
       renderTopLeftPixelHud();
       showLootToast('continue_save', `已读取存档：第${state.dayCount}天 · ${SEGMENT_LABELS[state.segment] || ''}`);
@@ -3807,6 +3825,7 @@
                 state.skiff.steering = true;
                 state.cameraX = 0;
               }
+              syncDualHeroSwitcherDom();
               renderBottomPocketBar();
               saveGameProgress();
             }
