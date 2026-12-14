@@ -1894,7 +1894,10 @@
             <canvas id="seaChartInteractiveCv" width="680" height="300" class="pixel-img w-full max-w-[740px] h-auto rounded cursor-crosshair shadow-xl"></canvas>
           </div>
           <div id="chartFooterStrip" class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-100/85 mt-1.5 px-1">
-            <span id="chartAnchorStatus">⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · ${(sb.targetMapX !== null && sb.targetMapY !== null) ? `正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>` : '锚泊待命'}</span>
+            <div class="flex items-center gap-2">
+              <span id="chartAnchorStatus">⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · ${(sb.targetMapX !== null && sb.targetMapY !== null) ? `正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>` : '锚泊待命'}</span>
+              <button id="btnChartStopAnchor" type="button" class="${(sb.targetMapX !== null && sb.targetMapY !== null) ? '' : 'hidden '}pixel-pill px-2 py-0.5 rounded text-[10px] text-amber-200">⚓ 就地抛锚</button>
+            </div>
             <span id="chartHoverDetail" class="text-slate-300">悬停海域标记查看情报 · 首探新海域奖水币与稀缺物资</span>
           </div>
         `;
@@ -1944,7 +1947,27 @@
           if (anchorEl) {
             anchorEl.innerHTML = `⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · 正在破雾驶向 <b class="text-sky-300">${sb.targetLabel}</b>`;
           }
+          const stopBtn = wrap.querySelector('#btnChartStopAnchor');
+          if (stopBtn) stopBtn.classList.remove('hidden');
         });
+        const stopAnchorBtn = wrap.querySelector('#btnChartStopAnchor');
+        if (stopAnchorBtn) {
+          stopAnchorBtn.addEventListener('click', () => {
+            sb.targetMapX = null;
+            sb.targetMapY = null;
+            sb.targetLabel = '';
+            Sound.talk();
+            drawInteractiveSeaChart(mapCv);
+            stopAnchorBtn.classList.add('hidden');
+            const hintEl = document.getElementById('chartCoordHint');
+            if (hintEl) hintEl.textContent = '已就地抛锚停泊';
+            const anchorEl = document.getElementById('chartAnchorStatus');
+            if (anchorEl) {
+              anchorEl.innerHTML = `⚓ 当前停泊：<b class="text-amber-200">${sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '微光浅滩沉舰'}</b> · 锚泊待命`;
+            }
+            saveGameProgress();
+          });
+        }
         return;
       }
 
@@ -6220,6 +6243,34 @@
       ctx.moveTo(p.x - 4, chy - 4); ctx.lineTo(p.x + 4, chy - 4); ctx.lineTo(p.x, chy + 1);
       ctx.closePath(); ctx.fill();
 
+      // 8.5) Cozy Warm Amber Cabin Overhead Lamps & Helm Navigation Lantern at Dusk/Night/Storm
+      const sbHour = (state.clockMinutes % 1440) / 60;
+      const sbDim = (sbHour >= 18.0 || sbHour < 6.4) || (WEATHERS[state.weatherIdx] && WEATHERS[state.weatherIdx].night > 0.15);
+      if (sbDim) {
+        const lampXs = [geo.bunkX + 44, geo.distX + 38, geo.lockerCenterX];
+        if (sb.hullCols >= 4) lampXs.push(geo.benchX + 36);
+        lampXs.forEach((lx, idx) => {
+          const ly = deckY + 20;
+          const flick = 0.84 + 0.16 * Math.sin(state.time * 4.2 + idx * 1.7);
+          const lg = ctx.createRadialGradient(lx, ly, 3, lx, ly, 58);
+          lg.addColorStop(0, `rgba(253, 224, 71, ${(0.34 * flick).toFixed(3)})`);
+          lg.addColorStop(0.55, `rgba(251, 146, 60, ${(0.14 * flick).toFixed(3)})`);
+          lg.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.fillStyle = lg;
+          ctx.fillRect(lx - 58, ly - 14, 116, 86);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(Math.round(lx - 3), Math.round(ly - 2), 6, 3);
+        });
+        // Warm brass navigation lantern atop the upper-deck helm
+        const hx = geo.helmX + 4, hy = deckY - 46;
+        const hFlick = 0.8 + 0.2 * Math.sin(state.time * 5.0);
+        const hg = ctx.createRadialGradient(hx, hy, 2, hx, hy, 34);
+        hg.addColorStop(0, `rgba(254, 240, 138, ${(0.42 * hFlick).toFixed(3)})`);
+        hg.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = hg;
+        ctx.fillRect(hx - 34, hy - 34, 68, 68);
+      }
+
       // 9) Regional Waterline Refraction + Live Sailing Bow Spray, Stern Propeller Foam & Exhaust Puffs
       const wl = deckY + 114;
       const isSailing = sb.targetMapX !== null && sb.targetMapY !== null;
@@ -6278,6 +6329,7 @@
     }
 
     function drawPromptTag(worldX, worldY, text) {
+      ctx.save();
       const sx = Math.round(worldX - state.cameraX);
       const sy = Math.round(worldY - state.cameraY + Math.sin(state.time * 4.2) * 1.5);
       ctx.font = '600 12px "Inter", "Noto Sans SC", sans-serif';
@@ -6299,6 +6351,7 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
+      ctx.restore();
     }
 
     function renderFrame() {
@@ -6347,6 +6400,28 @@
           ctx.lineTo(r.x - 4, r.y + r.len);
         }
         ctx.stroke();
+        // Pure 0-degree flat horizontal raindrop splash ticks along sea surface in outdoor ocean scenes
+        if (rainCount >= 35 && (state.segment === 'seg2_homeland' || state.segment === 'mothership' || state.segment === 'seg3_pirate')) {
+          const seaY = state.segment === 'mothership' ? 378 : (state.segment === 'seg3_pirate' ? 430 : SEA_MAIN_Y + 6);
+          for (let i = 0; i < 14; i++) {
+            const ph = (state.time * 2.4 + i * 0.29) % 1;
+            const rx = Math.round(((i * 73 + Math.floor(state.time * 40) * 17) % 920) + 20);
+            const ry = seaY + ((i % 3) * 18);
+            const wTick = Math.round(4 + ph * 8);
+            ctx.fillStyle = `rgba(224, 242, 254, ${(0.52 * (1 - ph)).toFixed(2)})`;
+            ctx.fillRect(rx - Math.floor(wTick / 2), ry, wTick, 2);
+            if (ph < 0.45) ctx.fillRect(rx - 1, ry - 3, 2, 2);
+          }
+        }
+        // Subtle distant storm lightning upper-sky flash during heavy storm weather
+        if (w.rain >= 60 && !isIndoorLab) {
+          const lCycle = (state.time * 0.16) % 1;
+          if (lCycle > 0.965 && lCycle < 0.985) {
+            const lAlpha = Math.sin(((lCycle - 0.965) / 0.02) * Math.PI) * 0.22;
+            ctx.fillStyle = `rgba(224, 242, 254, ${lAlpha.toFixed(3)})`;
+            ctx.fillRect(0, 0, 960, 290);
+          }
+        }
       }
       if (w.mist && !isUnderwater && !isIndoorBrig) {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.13)';
