@@ -1873,7 +1873,10 @@
           }
           sb.targetMapX = nearLm ? nearLm.x : Math.max(28, Math.min(652, mx));
           sb.targetMapY = nearLm ? nearLm.y : Math.max(24, Math.min(276, my));
-          sb.targetLabel = nearLm ? nearLm.name : `迷雾海域 (${sb.targetMapX},${sb.targetMapY})`;
+          const isKnownLm = nearLm && discList.includes(nearLm.id);
+          sb.targetLabel = nearLm
+            ? (isKnownLm ? nearLm.name : '未探索迷雾海域')
+            : `迷雾海域 (${sb.targetMapX},${sb.targetMapY})`;
           Sound.loot();
           drawInteractiveSeaChart(mapCv);
           document.getElementById('chartCoordHint').textContent = `已设定航向 → ${sb.targetLabel}`;
@@ -1997,7 +2000,29 @@
         wrap.querySelector('#modalSaveNowBtn').addEventListener('click', () => {
           saveGameProgress(); Sound.critLoot(); showLootToast('manual_save', '已手动保存当前航程进度');
         });
-        wrap.querySelector('#modalResetSaveBtn').addEventListener('click', () => {
+        const resetSaveBtn = wrap.querySelector('#modalResetSaveBtn');
+        let resetConfirmTimer = null;
+        resetSaveBtn.addEventListener('click', () => {
+          if (resetSaveBtn.dataset.confirmArmed !== '1') {
+            resetSaveBtn.dataset.confirmArmed = '1';
+            resetSaveBtn.textContent = '再点确认清除';
+            resetSaveBtn.classList.remove('text-amber-200');
+            resetSaveBtn.classList.add('text-rose-300', 'font-bold');
+            Sound.talk();
+            if (resetConfirmTimer) clearTimeout(resetConfirmTimer);
+            resetConfirmTimer = setTimeout(() => {
+              resetSaveBtn.dataset.confirmArmed = '0';
+              resetSaveBtn.textContent = '清除存档';
+              resetSaveBtn.classList.remove('text-rose-300', 'font-bold');
+              resetSaveBtn.classList.add('text-amber-200');
+            }, 3200);
+            return;
+          }
+          if (resetConfirmTimer) clearTimeout(resetConfirmTimer);
+          resetSaveBtn.dataset.confirmArmed = '0';
+          resetSaveBtn.textContent = '清除存档';
+          resetSaveBtn.classList.remove('text-rose-300', 'font-bold');
+          resetSaveBtn.classList.add('text-amber-200');
           clearSavedGameProgress(); Sound.talk(); showLootToast('reset_save', '已清除本地存档记录');
         });
         wrap.querySelectorAll('.mjump-btn').forEach((b) => {
@@ -2036,18 +2061,21 @@
       });
       c.drawImage(fogCv, 0, 0);
 
+      const discIds = Array.isArray(sb.discoveredLandmarks) ? sb.discoveredLandmarks : ['shallows', 'atoll', 'battle'];
       SEA_MAP_LANDMARKS.forEach((lm) => {
-        const isExplored = allClear.some((pt) => Math.hypot(pt.x - lm.x, pt.y - lm.y) < pt.r * 0.82);
+        const isDiscovered = discIds.includes(lm.id);
+        const isExplored = isDiscovered || allClear.some((pt) => Math.hypot(pt.x - lm.x, pt.y - lm.y) < pt.r * 0.82);
         if (isExplored) {
-          c.fillStyle = lm.isAtoll ? '#f59e0b' : '#38bdf8';
+          c.fillStyle = lm.isAtoll ? '#f59e0b' : (isDiscovered ? '#10b981' : '#38bdf8');
           c.beginPath(); c.arc(lm.x, lm.y, 6, 0, Math.PI * 2); c.fill();
           c.strokeStyle = '#fef3c7'; c.lineWidth = 1.5; c.stroke();
+          const labelTxt = isDiscovered ? `✓ ${lm.name}` : lm.name;
           c.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
-          const tw = Math.ceil(c.measureText(lm.name).width) + 10;
-          c.fillStyle = 'rgba(13, 19, 27, 0.86)';
+          const tw = Math.ceil(c.measureText(labelTxt).width) + 10;
+          c.fillStyle = 'rgba(13, 19, 27, 0.88)';
           c.fillRect(lm.x - tw / 2, lm.y + 9, tw, 16);
-          c.fillStyle = '#fef3c7'; c.textAlign = 'center';
-          c.fillText(lm.name, lm.x, lm.y + 21);
+          c.fillStyle = isDiscovered ? '#a7f3d0' : '#fef3c7'; c.textAlign = 'center';
+          c.fillText(labelTxt, lm.x, lm.y + 21);
         } else {
           c.fillStyle = 'rgba(148, 163, 184, 0.45)';
           c.beginPath(); c.arc(lm.x, lm.y, 4, 0, Math.PI * 2); c.fill();
@@ -3062,8 +3090,10 @@
             if (sk.fromMothership) {
               const lostScrap = consumeItemFromSlots(state.skiffCargoSlots, 'scrap', 1) || consumeFromPocketOrHold('scrap', 1);
               renderBottomPocketBar();
+              const activeHeroName = state.heroId === 'sanqi' ? '三七' : '小汐';
+              const activeHeroBust = state.heroId === 'sanqi' ? 3 : 1;
               startDialogue([{
-                speaker: '小汐', bust: 1,
+                speaker: activeHeroName, bust: activeHeroBust,
                 text: lostScrap
                   ? '小艇航速只有7节被追上了！丢了1块废钢脱身，先回双人工作船！'
                   : '小艇航速只有7节被追上了！幸好船上没带废钢，趁浪涌脱身先回双人工作船！',
@@ -3767,24 +3797,41 @@
           if (nearEnough && !sb.discoveredLandmarks.includes(nearest.id)) {
             sb.discoveredLandmarks.push(nearest.id);
             const allClearedNow = sb.discoveredLandmarks.length >= SEA_MAP_LANDMARKS.length;
-            const totalBonus = (nearest.bonusCredits || 0) + (allClearedNow ? 80 : 0);
-            if (totalBonus > 0) state.credits += totalBonus;
+            let totalBonus = (nearest.bonusCredits || 0) + (allClearedNow ? 80 : 0);
+            const rwQty = nearest.rewardQty || 1;
+            const rwItemDef = nearest.rewardItem ? ITEMS_DB[nearest.rewardItem] : null;
+            const rwName = rwItemDef ? rwItemDef.name : '';
+            let rwStoredDest = '';
+            let rwConvertedCredits = 0;
             if (nearest.rewardItem) {
-              if (!addItemToSlots(state.pocket, nearest.rewardItem, nearest.rewardQty || 1)) {
-                addItemToSlots(state.shipHoldSlots, nearest.rewardItem, nearest.rewardQty || 1);
+              if (addItemToSlots(state.pocket, nearest.rewardItem, rwQty)) {
+                rwStoredDest = '随身口袋';
+              } else if (addItemToSlots(state.shipHoldSlots, nearest.rewardItem, rwQty)) {
+                rwStoredDest = '主船货舱';
+              } else if (addItemToSlots(state.skiffCargoSlots, nearest.rewardItem, rwQty)) {
+                rwStoredDest = '小艇货箱';
+              } else {
+                rwConvertedCredits = Math.max(12, (rwItemDef && rwItemDef.price ? rwItemDef.price : 15)) * rwQty;
+                totalBonus += rwConvertedCredits;
               }
             }
+            if (totalBonus > 0) state.credits += totalBonus;
             Sound.critLoot();
             renderBottomPocketBar();
-            const rwName = nearest.rewardItem && ITEMS_DB[nearest.rewardItem] ? ITEMS_DB[nearest.rewardItem].name : '';
+            const rwToastFrag = rwConvertedCredits > 0
+              ? `三仓已满(${rwName}折币+🪙${rwConvertedCredits})`
+              : (rwName ? `+${rwName}${rwStoredDest && rwStoredDest !== '随身口袋' ? '(' + rwStoredDest + ')' : ''}` : '');
             showLootToast(
               nearest.rewardItem || 'chart',
               allClearedNow
-                ? `🏆 六大海域全破雾！发现【${nearest.name}】+${rwName} · +🪙${totalBonus}`
-                : `首航发现【${nearest.name}】！+${rwName}${totalBonus ? ' · +🪙' + totalBonus : ''}`
+                ? `🏆 六大海域全破雾！发现【${nearest.name}】${rwToastFrag} · +🪙${totalBonus}`
+                : `首航发现【${nearest.name}】！${rwToastFrag}${totalBonus ? ' · +🪙' + totalBonus : ''}`
             );
+            const rwDialFrag = rwConvertedCredits > 0
+              ? `三仓已满，顺手把打捞到的 ${rwName} 折算成 🪙${rwConvertedCredits}，连同探索奖金共入账 ${totalBonus} 水币！`
+              : `已顺手打捞到 ${rwName}（存入${rwStoredDest || '随身口袋'}）与 ${nearest.bonusCredits || 0} 水币！`;
             const arrivalLines = [
-              { speaker: state.heroId === 'xiaoxi' ? '小汐' : '三七', bust: state.heroId === 'xiaoxi' ? 0 : 2, text: `【新海域破雾】抵达${nearest.name}！${nearest.lore} 已顺手打捞到 ${rwName} 与 ${nearest.bonusCredits || 0} 水币！` }
+              { speaker: state.heroId === 'xiaoxi' ? '小汐' : '三七', bust: state.heroId === 'xiaoxi' ? 0 : 2, text: `【新海域破雾】抵达${nearest.name}！${nearest.lore} ${rwDialFrag}` }
             ];
             if (allClearedNow) {
               arrivalLines.push({
