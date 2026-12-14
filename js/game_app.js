@@ -2504,12 +2504,15 @@
           }
           saveGameProgress();
           setTimeout(() => {
+            const nextStepHint = state.flags.freedSanqiFromBrig
+              ? '趁海盗全在救火，快冲到右侧船尾割断系缆，和三七一起夺船突围！'
+              : '趁甲板上的海盗全在救火，快顺舱口铁梯下底舱救37号！';
             startDialogue([
               {
                 speaker: '小汐', bust: 0,
                 text: wasCrit
-                  ? '完美锁定直击【蒸汽轮机舱】！敌舰炸出大片火星并爆出 🪙20 战利品——趁海盗全在救火，快顺舱口铁梯下底舱救37号！'
-                  : '正中黑烟团敌舰【蒸汽轮机舱】！敌船起火冒黑烟了——趁甲板上的海盗全在救火，快顺舱口铁梯下底舱救37号！'
+                  ? `完美锁定直击【蒸汽轮机舱】！敌舰炸出大片火星并爆出 🪙20 战利品——${nextStepHint}`
+                  : `正中黑烟团敌舰【蒸汽轮机舱】！敌船起火冒黑烟了——${nextStepHint}`
               }
             ]);
           }, 520);
@@ -2801,7 +2804,19 @@
             worldX: dc.x, worldY: dc.y - 44, label: `[E] 回收${dc.name}`,
             onTrigger: () => {
               dc.used = true;
-              const podDest = addItemToPocketOrHold(dc.itemId, 1);
+              let podDest = '';
+              let convertedVal = 0;
+              if (addItemToSlots(state.pocket, dc.itemId, 1)) {
+                podDest = 'pocket';
+              } else if (addItemToSlots(state.shipHoldSlots, dc.itemId, 1)) {
+                podDest = 'hold';
+              } else if (addItemToSlots(state.skiffCargoSlots, dc.itemId, 1)) {
+                podDest = 'skiff';
+              } else {
+                const itDef = ITEMS_DB[dc.itemId];
+                convertedVal = Math.max(10, (itDef && itDef.price) ? itDef.price : 12);
+                state.credits += convertedVal;
+              }
               const allPodsDone = DIVE_CACHES.every((c) => c.used);
               if (allPodsDone) {
                 state.oxygen = 100;
@@ -2818,10 +2833,17 @@
                 });
               }
               saveGameProgress();
+              const destNote = convertedVal > 0
+                ? `三仓已满折币+🪙${convertedVal}`
+                : (podDest === 'hold' ? '已存主船铁柜' : (podDest === 'skiff' ? '已存小艇货箱' : '深潜海底打捞'));
               if (allPodsDone) {
-                showLootToast(dc.itemId, podDest === 'hold' ? '+1 · 🏆4/4全回收！氧气全满 +🪙25 (存铁柜)' : '+1 · 🏆4/4全回收！氧气全满 +🪙25');
+                showLootToast(dc.itemId, convertedVal > 0
+                  ? `🏆4/4全回收！氧气全满 +🪙${25 + convertedVal} (${destNote})`
+                  : `+1 · 🏆4/4全回收！氧气全满 +🪙25 (${destNote})`);
               } else {
-                showLootToast(dc.itemId, podDest === 'hold' ? '+1 · 氧气+18% (已存主船铁柜)' : '+1 · 氧气+18% (深潜海底打捞)');
+                showLootToast(dc.itemId, convertedVal > 0
+                  ? `氧气+18% (${destNote})`
+                  : `+1 · 氧气+18% (${destNote})`);
               }
             }
           };
@@ -3631,8 +3653,13 @@
         };
       } else if (Math.abs(p.x - 965) < 58 && state.flags.freedSanqiFromBrig) {
         state.nearPrompt = {
-          worldX: 965, worldY: PIRATE_DECK_Y - 82, label: '[E] 挥刀割断尾缆 · 夺下双人工作船！',
+          worldX: 965, worldY: PIRATE_DECK_Y - 82,
+          label: state.flags.enemyPirateBurning ? '[E] 挥刀割断尾缆 · 夺下双人工作船！' : '[E] 船尾系缆（先用主炮击毁敌舰轮机舱再割缆）',
           onTrigger: () => {
+            if (!state.flags.enemyPirateBurning) {
+              startDialogue([{ speaker: '小汐', bust: 1, text: '敌方护卫舰炮口还盯着咱们！先去左侧弹药架取炮弹，用船首主炮轰瘫敌舰轮机舱再来割断尾缆！' }]);
+              return;
+            }
             Sound.loot();
             playTransitionCurtain(
               '小汐挥刀斩断紧绷的船尾系缆，三七推满露天舵杆——\n两人在漫天硝烟中驾着这艘精简的瓦片工作船驶入开阔大海！',
@@ -6530,7 +6557,7 @@
         if (state.titleOpen && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault(); startPrologueSequence(); return;
         }
-        if (e.key === 'Tab' && state.segment === 'mothership' && !state.modalOpen && !state.dialogue.open) {
+        if (e.key === 'Tab' && state.segment === 'mothership' && !state.titleOpen && !state.modalOpen && !state.dialogue.open && !state.sleepAnim.active && !state.cgPlayer.open) {
           e.preventDefault();
           switchStarterBoatHero(state.heroId === 'xiaoxi' ? 'sanqi' : 'xiaoxi');
           return;
