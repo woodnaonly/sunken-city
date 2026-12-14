@@ -492,7 +492,7 @@
         <button id="tbBagBtn" type="button" class="toolbar-icon-btn relative" title="三分离储物总览 [B]">
           <canvas data-tb-icon="1" width="48" height="48" class="pixel-img w-full h-full"></canvas>
         </button>
-        <button id="tbChartBtn" type="button" class="toolbar-icon-btn relative" title="迷雾航海图（点击任意方向航行）[M]">
+        <button id="tbChartBtn" type="button" class="toolbar-icon-btn relative" title="迷雾海图 [M]">
           <canvas data-tb-icon="2" width="48" height="48" class="pixel-img w-full h-full"></canvas>
         </button>
         <button id="tbJournalBtn" type="button" class="toolbar-icon-btn relative" title="任务手册 [J]">
@@ -517,7 +517,7 @@
           </div>
         </div>
         <div id="spatialGrid" class="grid grid-cols-3 gap-1"></div>
-        <div id="spatialHintText" class="text-[10px] text-slate-400 mt-1 leading-tight">点箱格拿上身 · 点下方随身栏存入箱</div>
+        <div id="spatialHintText" class="text-[10px] text-slate-400 mt-1 leading-tight">随身栏与货箱物资互通</div>
       </div>
 
       <!-- ================= 5. BOTTOM PERSISTENT ON-PERSON POCKET BAR ================= -->
@@ -543,7 +543,7 @@
 
         <div id="cgBlackTextLayer" class="hidden absolute inset-0 flex flex-col items-center justify-center px-6 sm:px-16 text-center" style="background: radial-gradient(circle at 50% 42%, rgba(10,20,32,0.72) 0%, rgba(3,7,13,0.92) 78%);">
           <p id="cgBlackNarration" class="text-sm sm:text-lg text-[#f2eadb] leading-loose tracking-wider font-medium max-w-2xl whitespace-pre-line"></p>
-          <span class="text-[11px] text-amber-300/75 mt-6 tracking-widest animate-pulse">点击画面或按 [E / 空格] 继续 ▾</span>
+          <span class="text-[11px] text-amber-300/75 mt-6 tracking-widest animate-pulse">继续 ▾</span>
         </div>
 
         <div class="relative z-10 w-full flex items-center justify-between px-4 py-2.5 bg-gradient-to-b from-black/75 to-transparent text-xs text-amber-200/85">
@@ -912,12 +912,12 @@ window.V5_RPG_ASSETS = {
       seeds:   { id: 'seeds',   icon: 3,  name: '活性菜种包',   price: 25, stamina: 0,  desc: '耐盐绿叶菜种，需配合育苗铁盆播撒。' },
       bass:    { id: 'bass',    icon: 4,  name: '银鳞海鲈鱼',   price: 14, stamina: 0,  desc: '浅滩鲜鱼，可在环礁卖钱、晒鱼干或在主船小灶熬汤。' },
       snapper: { id: 'snapper', icon: 5,  name: '铁甲红鲷鱼',   price: 22, stamina: 0,  desc: '深水肥美红鲷，杂货铺高价收购。' },
-      jerky:   { id: 'jerky',   icon: 6,  name: '晒制咸鱼干',   price: 18, stamina: 28, hp: 10, desc: '环礁晒鱼台加工口粮，点击下方随身栏直接食用+28体力/+10生命。' },
+      jerky:   { id: 'jerky',   icon: 6,  name: '晒制咸鱼干',   price: 18, stamina: 28, hp: 10, desc: '环礁晒鱼台加工的咸鱼干，恢复 28 体力 / 10 生命。' },
       filter:  { id: 'filter',  icon: 7,  name: '铜网净水滤芯', price: 24, stamina: 0,  desc: '旧世精密滤芯，可在环礁交易换取高额水币。' },
       chart:   { id: 'chart',   icon: 8,  name: '防水海图密封筒', price: 30, stamina: 0, desc: '记录淹没航道水深与洋流坐标的密封筒。' },
       circuit: { id: 'circuit', icon: 9,  name: '旧世电路模块', price: 26, stamina: 0,  desc: '仪器残箱拆出的精密控制模块。' },
       shell:   { id: 'shell',   icon: 10, name: '黄铜破甲炮弹', price: 20, stamina: 0,  desc: '鱼叉主炮定装破甲弹，战区打捞后也可在环礁杂货铺高价出售。' },
-      soup:    { id: 'soup',    icon: 11, name: '热气海鲜蔬菜汤', price: 42, stamina: 55, hp: 25, desc: '主船炉灶熬制的热汤，点击随身栏直接饮用+55体力/+25生命！' }
+      soup:    { id: 'soup',    icon: 11, name: '热气海鲜蔬菜汤', price: 42, stamina: 55, hp: 25, desc: '主船炉灶熬制的热海鲜汤，恢复 55 体力 / 25 生命。' }
     };
     const ATOLL_SELLABLE_IDS = ['bass', 'snapper', 'scrap', 'chart', 'circuit', 'filter', 'shell'];
 
@@ -1497,7 +1497,7 @@ window.V5_RPG_ASSETS = {
         btn.style.cssText = 'background:rgba(10,17,26,0.86);box-shadow:inset 0 1px 4px rgba(0,0,0,0.88),0 1px 0 rgba(255,255,255,0.07);';
         if (slot && ITEMS_DB[slot.id]) {
           const item = ITEMS_DB[slot.id];
-          btn.title = `${item.name} x${slot.qty}（点击拿入下方随身栏）`;
+          btn.title = `${item.name} ×${slot.qty}`;
           btn.innerHTML = `<canvas width="40" height="40" class="pixel-img w-8 h-8"></canvas>
                            <span class="absolute bottom-0.5 right-1 text-[10px] font-bold text-amber-200">${slot.qty}</span>`;
           drawItemIconToCanvas(btn.querySelector('canvas'), item.icon);
@@ -1533,7 +1533,7 @@ window.V5_RPG_ASSETS = {
       }
       const hintEl = document.getElementById('spatialHintText');
       if (hintEl) {
-        hintEl.textContent = fishOnly ? '活鱼桶仅收海鱼 · 点鱼格拿上身' : '点箱格拿上身 · 点下方随身栏存入箱';
+        hintEl.textContent = fishOnly ? '活鱼桶 · 仅收海鱼' : '随身栏与货箱物资互通';
       }
     }
 
@@ -2390,7 +2390,7 @@ window.V5_RPG_ASSETS = {
             </div>
             <div id="shopGridWrap" class="grid grid-cols-3 sm:grid-cols-4 gap-2"></div>
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 text-xs text-amber-200/90">
-              <span id="shopInspectHint">倒挂行情：淡水与黑泥土昂贵，海鱼/废钢/电路（含主船铁柜）点击即售。</span>
+              <span id="shopInspectHint">今日行市：淡水与黑泥土稀缺，海鱼、废钢与电路可即时售出。</span>
               <div class="flex items-center gap-2">
                 <button id="shopSellAllBtn" type="button" ${totalSellableQty > 0 ? '' : 'disabled'} class="pixel-pill px-2.5 py-1 rounded ${totalSellableQty > 0 ? 'text-emerald-300' : 'text-slate-500 opacity-55 cursor-not-allowed'}">${totalSellableQty > 0 ? `一键卖出 ${totalSellableQty}件 (+🪙${totalSellableEarn})${(needExpandScrap && heldScrapQty > 0) ? ` · 含${heldScrapQty}废钢` : ''}` : '无可售物资'}</button>
                 <button id="shopDoneBtn" type="button" class="pixel-pill active px-3 py-1 rounded">完成交易</button>
@@ -2513,7 +2513,7 @@ window.V5_RPG_ASSETS = {
         const totalCargoVal = calcVal(state.pocket) + calcVal(state.skiffCargoSlots) + calcVal(state.skiffFishSlots) + calcVal(state.shipHoldSlots);
         wrap.innerHTML = `
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
-            <span class="text-amber-200 font-semibold">🎒 三分离储物总览（走近船上货箱/鱼桶/铁柜按 [E] 即可原位开启）</span>
+            <span class="text-amber-200 font-semibold">🎒 船舱储物总览</span>
             <span class="text-sky-300">${statusNote || `水币 🪙${state.credits} · 物资总估价 🪙${totalCargoVal}`}</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
@@ -2531,7 +2531,7 @@ window.V5_RPG_ASSETS = {
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px]">
-            <span id="bagInspectBar" class="text-slate-300">悬停格子可查看物品说明，点击格子即可在【随身栏】与船舱之间转移物资。</span>
+            <span id="bagInspectBar" class="text-slate-300">随身栏与船舱物资互通</span>
             <div class="flex items-center gap-1.5 shrink-0">
               <button id="bagPocketToHoldBtn" type="button" ${pocketNonConsumableQty > 0 ? '' : 'disabled'} class="pixel-pill px-2.5 py-1 rounded ${pocketNonConsumableQty > 0 ? 'text-amber-200' : 'text-slate-500 opacity-55 cursor-not-allowed'} shrink-0">${pocketNonConsumableQty > 0 ? `随身杂物归舱 (${pocketNonConsumableQty})` : '随身无杂物'}</button>
               <button id="bagSkiffToHoldBtn" type="button" ${skiffTotalQty > 0 ? '' : 'disabled'} class="pixel-pill px-2.5 py-1 rounded ${skiffTotalQty > 0 ? 'text-emerald-300' : 'text-slate-500 opacity-55 cursor-not-allowed'} shrink-0">${skiffTotalQty > 0 ? `小船一键归舱 (${skiffTotalQty})` : '小船空舱'}</button>
@@ -2658,8 +2658,8 @@ window.V5_RPG_ASSETS = {
         const discList = Array.isArray(sb.discoveredLandmarks) ? sb.discoveredLandmarks : ['shallows', 'atoll', 'battle'];
         wrap.innerHTML = `
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
-            <span class="text-amber-200 font-semibold">🧭 像素航海海图（已破雾海域 ${discList.length}/${SEA_MAP_LANDMARKS.length} · 点击任意位置破雾航行）</span>
-            <span id="chartCoordHint" class="text-sky-300">${statusNote || (canSail ? '点击海图任意海域设定航向' : '点击海图将直接切入双人起始船起航')}</span>
+            <span class="text-amber-200 font-semibold">🧭 迷雾海图 · 已探明 ${discList.length}/${SEA_MAP_LANDMARKS.length}</span>
+            <span id="chartCoordHint" class="text-sky-300">${statusNote || (canSail ? '选定航向即可起航' : '选定海域后登船起航')}</span>
           </div>
           <div class="relative w-full flex justify-center">
             <canvas id="seaChartInteractiveCv" width="680" height="300" class="pixel-img w-full max-w-[740px] h-auto rounded cursor-crosshair shadow-xl"></canvas>
@@ -2690,7 +2690,7 @@ window.V5_RPG_ASSETS = {
             const rwTag = hit.bonusCredits ? ` · 首航奖🪙${hit.bonusCredits}+物资` : '';
             hoverDetailEl.textContent = known
               ? `✅ ${hit.name}（约 ${nm} 海里）· ${hit.lore || '可停泊探索并放艇打捞'}`
-              : `🌫 未探索迷雾海域（约 ${nm} 海里${rwTag}）· 点击起航破雾`;
+              : `🌫 未知迷雾海域 · 约 ${nm} 海里${rwTag}`;
             hoverDetailEl.className = known ? 'text-emerald-300 font-medium' : 'text-amber-300';
           } else {
             hoverDetailEl.textContent = '悬停海域标记查看情报 · 首探新海域奖水币与稀缺物资';
@@ -2771,7 +2771,7 @@ window.V5_RPG_ASSETS = {
             <div class="pixel-slot rounded p-2.5">
               <div class="flex flex-wrap items-center justify-between gap-1 mb-1.5">
                 <span class="text-sky-300 font-bold">🧭 六大海域探索图鉴（已破雾 ${disc.length}/${SEA_MAP_LANDMARKS.length}）</span>
-                <span class="text-[11px] text-amber-200/80">点击任意海域卡片打开迷雾海图</span>
+                <span class="text-[11px] text-amber-200/80">迷雾海图</span>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 ${SEA_MAP_LANDMARKS.map((lm) => {
@@ -2782,7 +2782,7 @@ window.V5_RPG_ASSETS = {
                       <span class="font-bold text-[11px] ${found ? 'text-emerald-300' : 'text-slate-500'}">${found ? '✓ ' + lm.name : '？ 未探索迷雾海域'}</span>
                       ${found ? `<span class="text-[9px] px-1 py-0.2 rounded bg-sky-950/90 text-amber-200 shrink-0">主产：${specialty}</span>` : ''}
                     </div>
-                    <div class="text-[10px] text-slate-400 leading-snug mt-0.5">${found ? lm.lore : '在主船掌舵打开迷雾海图向该方位航行以解锁。'}</div>
+                    <div class="text-[10px] text-slate-400 leading-snug mt-0.5">${found ? lm.lore : '尚未踏足的迷雾海域。'}</div>
                   </button>`;
                 }).join('')}
               </div>
@@ -2794,7 +2794,7 @@ window.V5_RPG_ASSETS = {
               </div>
               <div class="pixel-slot rounded p-2.5">
                 <div class="text-emerald-300 font-bold mb-0.5">⚓ 双主角切换 RPG 起始船</div>
-                <p class="text-slate-300 leading-relaxed">默认操控小汐，点击左上双头像或按 Tab 一键切换三七；扩建第4舱解锁废钢合成台，放下尾吊小船探索外海。</p>
+                <p class="text-slate-300 leading-relaxed">双人工作船：小汐与三七分工协作，扩建第4舱可启用废钢合成台，尾吊小船可随时下海探索外海。</p>
               </div>
             </div>
           </div>
@@ -2811,7 +2811,7 @@ window.V5_RPG_ASSETS = {
       if (state.modalView === 'album') {
         wrap.innerHTML = `
           <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <span class="text-xs text-amber-200 font-semibold">📷 航海剧情画册（已解锁 ${STORY_CGS.filter((c) => c.unlocked).length}/${STORY_CGS.length} 幕 · 点击任意插画重温动态过场）</span>
+            <span class="text-xs text-amber-200 font-semibold">📷 航海画册 · ${STORY_CGS.filter((c) => c.unlocked).length}/${STORY_CGS.length}</span>
             <button id="btnAlbumReplayPrologue" type="button" class="pixel-pill px-2.5 py-1 rounded text-[11px] font-semibold text-amber-200 hover:brightness-110 shrink-0">▶ 连播三幕序幕</button>
           </div>
           <div class="grid grid-cols-3 gap-2" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
@@ -2819,7 +2819,7 @@ window.V5_RPG_ASSETS = {
               <button type="button" data-cg-idx="${i}" class="album-cg-btn pixel-slot rounded p-1.5 text-left flex flex-col gap-1">
                 <canvas data-live-cg="${cg.imgKey}" width="320" height="180" class="album-cv pixel-img w-full h-auto rounded"></canvas>
                 <div class="text-[11px] font-bold text-amber-100 truncate">${cg.title}</div>
-                <div class="text-[10px] ${cg.unlocked ? 'text-emerald-300' : 'text-sky-300'}">${cg.unlocked ? '✓ 实时像素动图 · 点击全屏' : '点击全屏预览动态像素CG'}</div>
+                <div class="text-[10px] ${cg.unlocked ? 'text-emerald-300' : 'text-sky-300'}">${cg.unlocked ? '已解锁' : '预览'}</div>
               </button>
             `).join('')}
           </div>
@@ -3018,29 +3018,29 @@ window.V5_RPG_ASSETS = {
 
     function getActiveObjectiveText() {
       if (state.segment === 'seg1_lab') {
-        if (!state.flags.labDoorUnlocked) return '【1-1A 岸上基因实验室】爬左铁梯上二层拉下应急闸，再顺二层右侧铁梯爬下来冲出外墙防爆门！';
-        return '【1-1A 岸上断崖】向右跑出混凝土堡垒门来到海崖边纵身跳海！';
+        if (!state.flags.labDoorUnlocked) return '穿过二层检修桥，拉下外墙防爆门的应急闸';
+        return '冲出混凝土堡垒外墙，从海崖纵身入海';
       }
       if (state.segment === 'seg1_dive') {
-        return '【1-1B 戴夫级深海峡谷】W/A/S/D 潜游避开水面巡逻艇船底探照灯，靠近海底发光巨蚌珊瑚泉回氧，向右潜入深渊海沟！';
+        return '避开水面探照灯，借海底巨蚌气泡游向深渊裂口';
       }
       if (state.segment === 'seg2_homeland') {
-        if (state.flags.pirateWarningActive) return '【1-3 海盗追击】快跑回船尾握住【船舵】向右全速逃跑！';
-        if (state.flags.drifterTalked) return '【前往外海战区】从底层西码头登船握舵驶向左外海（x < 980）。';
-        if (state.flags.atollSleptInBed) return '【1-2B 漂流者情报】去二层船壳酒馆前与【漂流者阿海】对话。';
-        if (state.flags.atollTradedOnce) return '【1-2B 盖被睡觉】进二层集装箱卧舱在床边按 [E] 躺下盖被子睡觉。';
+        if (state.flags.pirateWarningActive) return '全速向东突围，甩开黑烟海盗舰';
+        if (state.flags.drifterTalked) return '驾小船向西驶入漂流者提到的外海残骸带';
+        if (state.flags.atollSleptInBed) return '去二层船壳酒馆前听听漂流者阿海的消息';
+        if (state.flags.atollTradedOnce) return '回二层集装箱卧舱小憩一夜';
         if (state.skiff.aboard && (state.flags.seg2SalvagedCount < 1 || state.flags.seg2FishedCount < 1)) {
-          return '【1-2A 五层海面】握舵开到前置浮物处松舵打捞入铝箱，钓1条鱼后向右靠泊三层环礁。';
+          return '在海面打捞浮物、钓起海鱼，随后向东靠泊锈锚环礁';
         }
-        return '【1-2B 锈锚三层环礁】爬铁梯上二层找【杂货铺阿琳】交易。';
+        return '上二层找杂货铺阿琳交易渔获';
       }
       if (state.segment === 'seg3_pirate') {
-        if (!state.flags.met37InBrig) return '【1-4 闭合底舱】向右走到铁笼前，与关在笼子里面的37号对话。';
-        if (!state.flags.enemyPirateBurning) return '【1-5 海盗炮舰甲板】爬梯上露天甲板：从弹药架抱起破甲弹 → 装填船首主炮轰燃敌舰！';
-        if (!state.flags.freedSanqiFromBrig) return '【1-6 下舱救人】顺舱梯下底舱撬锁救出“三七”（三七走到梯口背视爬梯跟随）。';
-        return '【1-6 割索夺船】带三七到露天甲板最右端船尾割断系缆夺船！';
+        if (!state.flags.met37InBrig) return '去底舱铁笼看看被关押的少年';
+        if (!state.flags.enemyPirateBurning) return '登上露天甲板装填主炮，轰瘫敌方炮舰的轮机舱';
+        if (!state.flags.freedSanqiFromBrig) return '回到闭合底舱撬开铁笼，救出三七';
+        return '带三七赶往船尾割断系缆，夺船逃离';
       }
-      return '【双主角切换RPG起始船】A/D走动、W/S爬舱梯、走近船舵/蒸馏灶/铁柜/尾吊小船按 E 交互；点左上双头像或按 Tab 切换小汐与三七！';
+      return '整备双人起始船，打开迷雾海图向未知海域起航';
     }
 
     // ============================================================================
@@ -3536,7 +3536,7 @@ window.V5_RPG_ASSETS = {
                 nx = 511;
                 state.screenShake = 4.5;
                 Sound.alarm();
-                startDialogue([{ speaker: '实验品37号', bust: 3, text: '地面营养液带高压电！爬左边铁梯（按 W / E）上二层检修桥，再从二层右端铁梯爬下去。' }]);
+                startDialogue([{ speaker: '实验品37号', bust: 3, text: '地面营养液带电！走左边铁梯上二层检修桥，绕过去！' }]);
               } else if (p.x > 784 && nx <= 784) {
                 nx = 785;
               }
@@ -3559,13 +3559,13 @@ window.V5_RPG_ASSETS = {
 
       if (!state.flags.labDoorUnlocked && Math.abs(p.y - LAB_2F_Y) < 10 && Math.abs(p.x - 660) < 56) {
         state.nearPrompt = {
-          worldX: 660, worldY: LAB_2F_Y - 86, label: '[E] 拉下外墙防爆门应急解锁闸',
+          worldX: 660, worldY: LAB_2F_Y - 86, label: '[E] 应急闸',
           onTrigger: () => {
             state.flags.labDoorUnlocked = true;
             p.actionTimer = 0.45; p.actionFrame = 15;
             Sound.loot();
             saveGameProgress();
-            startDialogue([{ speaker: '实验品37号', bust: 3, text: '防爆门弹开了！顺右边铁梯（按 S / E）爬下一层冲出堡垒外海崖！' }]);
+            startDialogue([{ speaker: '实验品37号', bust: 3, text: '防爆门弹开了！顺右边铁梯下去，冲出海崖！' }]);
           }
         };
       } else if (activeLad && p.mode === 'ground') {
@@ -3874,8 +3874,8 @@ window.V5_RPG_ASSETS = {
           state.nearPrompt = {
             worldX: p.x, worldY: p.y - 88,
             label: canDockBackToMother
-              ? '[E] 挂回尾吊架登回双人主船'
-              : (!sk.fromMothership && sk.x >= 1862 ? '[E] 松舵准备登岸' : '[E] 松开船舵（回甲板走动）'),
+              ? '[E] 登回主船'
+              : (!sk.fromMothership && sk.x >= 1862 ? '[E] 靠岸' : '[E] 松舵'),
             onTrigger: () => {
               if (canDockBackToMother) {
                 Sound.loot();
@@ -3916,10 +3916,10 @@ window.V5_RPG_ASSETS = {
 
           if (underLoot) {
             state.nearPrompt = {
-              worldX: p.x, worldY: p.y - 88, label: `[E] 打捞${underLoot.name} (-10体力)`,
+              worldX: p.x, worldY: p.y - 88, label: `[E] 打捞 ${underLoot.name}`,
               onTrigger: () => {
                 if (state.stamina < 10) {
-                  startDialogue([{ speaker: '小汐', bust: 1, text: '体力不够了！点下方随身栏吃块咸鱼干或回环礁睡一觉吧。' }]);
+                  startDialogue([{ speaker: '小汐', bust: 1, text: '没力气了…先吃点干粮，或者回环礁歇一觉吧。' }]);
                   return;
                 }
                 let salvDest = null;
@@ -3955,20 +3955,20 @@ window.V5_RPG_ASSETS = {
             };
           } else if (Math.abs(sk.localX - (-132)) <= 28) {
             state.nearPrompt = {
-              worldX: sk.x - 132, worldY: p.y - 88, label: '[E] 握住船舵开船',
+              worldX: sk.x - 132, worldY: p.y - 88, label: '[E] 掌舵',
               onTrigger: () => { sk.steering = true; Sound.talk(); }
             };
           } else if (Math.abs(sk.localX - 70) <= 28) {
             state.nearPrompt = {
               worldX: sk.x + 70, worldY: p.y - 88,
-              label: nearFishSchool ? '[E] 甩竿钓鱼 (-8体力)' : '[E] 钓鱼位（需停在鱼群涟漪旁）',
+              label: nearFishSchool ? '[E] 甩竿' : '靠近鱼群涟漪',
               onTrigger: () => {
                 if (!nearFishSchool) {
                   startDialogue([{ speaker: '小汐', bust: 0, text: '把小船停到前置鱼群涟漪旁边再抛竿吧。' }]);
                   return;
                 }
                 if (state.stamina < 8) {
-                  startDialogue([{ speaker: '小汐', bust: 1, text: '体力不足 8 点啦！按底部快捷键 [1-8] 喝口淡水或吃干粮再甩竿吧。' }]);
+                  startDialogue([{ speaker: '小汐', bust: 1, text: '胳膊发酸了，先喝口水垫垫肚子再甩竿。' }]);
                   return;
                 }
                 p.mode = 'fish';
@@ -3983,26 +3983,26 @@ window.V5_RPG_ASSETS = {
             };
           } else if (Math.abs(sk.localX - (-62)) <= 26) {
             state.nearPrompt = {
-              worldX: sk.x - 62, worldY: p.y - 88, label: '[E] 打开小船铝货箱（原位储物格）',
+              worldX: sk.x - 62, worldY: p.y - 88, label: '[E] 铝货箱',
               onTrigger: () => {
                 state.activeSpatialContainer === 'skiff_box' ? closeSpatialContainer() : openSpatialContainer('skiff_box');
               }
             };
           } else if (Math.abs(sk.localX - 0) <= 24) {
             state.nearPrompt = {
-              worldX: sk.x, worldY: p.y - 88, label: '[E] 打开活鱼铁桶（原位储物格）',
+              worldX: sk.x, worldY: p.y - 88, label: '[E] 活鱼桶',
               onTrigger: () => {
                 state.activeSpatialContainer === 'skiff_bucket' ? closeSpatialContainer() : openSpatialContainer('skiff_bucket');
               }
             };
           } else if (sk.fromMothership && (sk.x <= 685 || sk.x >= 1780)) {
             state.nearPrompt = {
-              worldX: p.x, worldY: p.y - 88, label: '[E] 收艇返回双人起始船',
+              worldX: p.x, worldY: p.y - 88, label: '[E] 回起始船',
               onTrigger: () => { Sound.loot(); jumpToChapter('mothership'); saveGameProgress(); }
             };
           } else if (!sk.fromMothership && sk.x >= 1860 && sk.localX >= 115 && !state.flags.pirateWarningActive) {
             state.nearPrompt = {
-              worldX: 2105, worldY: ATOLL_T1_Y - 78, label: '[E] 踏上锈锚环礁底层浮筒码头',
+              worldX: 2105, worldY: ATOLL_T1_Y - 78, label: '[E] 登岸',
               onTrigger: () => { closeSpatialContainer(); sk.aboard = false; p.x = 2130; p.y = ATOLL_T1_Y; Sound.step(); saveGameProgress(); }
             };
           }
@@ -4043,7 +4043,7 @@ window.V5_RPG_ASSETS = {
         state.cameraX += (Math.max(0, Math.min(4640 - 960, sk.x - 420)) - state.cameraX) * Math.min(1, dt * 7);
         document.getElementById('contextStatusHint').textContent = sk.steering
           ? '1-2A 五层海面掌舵航行（浮物前置不遮挡）'
-          : '1-2A 小船工位甲板（走近箱桶按 [E] 开启原位储物格）';
+          : '海面小船甲板';
         return;
       }
 
@@ -4103,7 +4103,7 @@ window.V5_RPG_ASSETS = {
       if (isT1 && p.x <= 2165) {
         state.nearPrompt = {
           worldX: 2065, worldY: ATOLL_T1_Y - 82,
-          label: state.flags.mothershipUnlocked ? '[E] 西浮筒码头（回双人主船 / 驾小船）' : '[E] 登工位小船出海',
+          label: state.flags.mothershipUnlocked ? '[E] 码头登船' : '[E] 登船出海',
           onTrigger: () => {
             if (state.flags.mothershipUnlocked) {
               startDialogue(
@@ -4121,7 +4121,7 @@ window.V5_RPG_ASSETS = {
         };
       } else if (isT1 && Math.abs(p.x - 2310) < 50) {
         state.nearPrompt = {
-          worldX: 2310, worldY: ATOLL_T1_Y - 88, label: '[E] 老船匠鲁伯（船坞废钢补给与改装）',
+          worldX: 2310, worldY: ATOLL_T1_Y - 88, label: '[E] 老船匠鲁伯',
           onTrigger: () => {
             const unlocked = Boolean(state.flags.mothershipUnlocked);
             const cols = state.starterBoat.hullCols || 3;
@@ -4168,11 +4168,11 @@ window.V5_RPG_ASSETS = {
         };
       } else if (isT1 && Math.abs(p.x - 2520) < 52) {
         state.nearPrompt = {
-          worldX: 2520, worldY: ATOLL_T1_Y - 88, label: '[E] 晒鱼台（海鲈鱼加工咸鱼干）',
+          worldX: 2520, worldY: ATOLL_T1_Y - 88, label: '[E] 晒鱼台',
           onTrigger: () => {
             const hasBass = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') > 0;
             if (!hasBass) {
-              startDialogue([{ speaker: '小汐', bust: 0, text: '随身栏、小船鱼桶和主船铁柜里都没有海鲈鱼，钓一条回来就能晒咸鱼干。' }]);
+              startDialogue([{ speaker: '小汐', bust: 0, text: '手头没有海鲈鱼，去海面钓一条回来就能晒咸鱼干。' }]);
               return;
             }
             const usedSrc = consumeItemFromSlots(state.pocket, 'bass', 1)
@@ -4198,7 +4198,7 @@ window.V5_RPG_ASSETS = {
         };
       } else if (isT1 && Math.abs(p.x - 2700) < 48) {
         state.nearPrompt = {
-          worldX: 2700, worldY: ATOLL_T1_Y - 88, label: '[E] 环礁悬赏布告栏（今日高价行市）',
+          worldX: 2700, worldY: ATOLL_T1_Y - 88, label: '[E] 悬赏布告',
           onTrigger: () => {
             const sellIds = ATOLL_SELLABLE_IDS;
             const hotIt = ITEMS_DB[sellIds[(Math.max(1, state.dayCount) - 1) % sellIds.length]];
@@ -4210,12 +4210,12 @@ window.V5_RPG_ASSETS = {
         };
       } else if (isT2 && Math.abs(p.x - 2975) < 68) {
         state.nearPrompt = {
-          worldX: 2975, worldY: ATOLL_T2_Y - 88, label: '[E] 杂货铺阿琳（交易渔获与黑泥土）',
+          worldX: 2975, worldY: ATOLL_T2_Y - 88, label: '[E] 杂货铺阿琳',
           onTrigger: () => { Sound.talk(); openModal('shop'); }
         };
       } else if (isT2 && Math.abs(p.x - 3355) < 66) {
         state.nearPrompt = {
-          worldX: 3355, worldY: ATOLL_T2_Y - 88, label: '[E] 躺上床铺盖被子睡觉（回满体力）',
+          worldX: 3355, worldY: ATOLL_T2_Y - 88, label: '[E] 小憩',
           onTrigger: () => {
             p.x = 3378;
             p.moving = false;
@@ -4228,7 +4228,7 @@ window.V5_RPG_ASSETS = {
         };
       } else if (isT2 && state.flags.drifterSpawned && Math.abs(p.x - 3675) < 56) {
         state.nearPrompt = {
-          worldX: 3675, worldY: ATOLL_T2_Y - 88, label: state.flags.drifterTalked ? '[E] 漂流者阿海（重温外海浮物情报）' : '[E] 漂流者阿海（获取外海浮物情报）',
+          worldX: 3675, worldY: ATOLL_T2_Y - 88, label: '[E] 漂流者阿海',
           onTrigger: () => {
             if (state.flags.drifterTalked) {
               startDialogue([
@@ -4248,7 +4248,7 @@ window.V5_RPG_ASSETS = {
         };
       } else if (isT2 && Math.abs(p.x - 3840) < 68) {
         state.nearPrompt = {
-          worldX: 3840, worldY: ATOLL_T2_Y - 88, label: '[E] 船壳热汤酒馆（热鱼汤与海域奇闻）',
+          worldX: 3840, worldY: ATOLL_T2_Y - 88, label: '[E] 船壳酒馆',
           onTrigger: () => {
             const sellIds = ATOLL_SELLABLE_IDS;
             const hotIt = ITEMS_DB[sellIds[(Math.max(1, state.dayCount) - 1) % sellIds.length]];
@@ -4314,7 +4314,7 @@ window.V5_RPG_ASSETS = {
         const claimedToday = state.flags.lastAtollWaterDay === state.dayCount;
         state.nearPrompt = {
           worldX: 3720, worldY: ATOLL_T3_Y - 78,
-          label: claimedToday ? '太阳能蒸馏器（今日份额已领，明日重置）' : '[E] 三层太阳能蒸馏器（领今日冷凝淡水）',
+          label: claimedToday ? '蒸馏器（明日再凝）' : '[E] 太阳能蒸馏器',
           onTrigger: () => {
             if (claimedToday) {
               startDialogue([{ speaker: '小汐', bust: 0, text: '今天的公共冷凝淡水已经领过啦，睡一觉到明天或者回主船炉灶蒸馏吧。' }]);
@@ -4336,7 +4336,7 @@ window.V5_RPG_ASSETS = {
         const seedClaimedToday = state.flags.lastAtollSeedDay === state.dayCount;
         state.nearPrompt = {
           worldX: 3990, worldY: ATOLL_T3_Y - 78,
-          label: seedClaimedToday ? '三层珍稀泥土盆栽架（今日菜种已采，明日重置）' : '[E] 三层珍稀泥土盆栽架（采今日活性菜种）',
+          label: seedClaimedToday ? '盆栽架（明日再长）' : '[E] 泥土盆栽架',
           onTrigger: () => {
             if (seedClaimedToday) {
               startDialogue([
@@ -4361,7 +4361,7 @@ window.V5_RPG_ASSETS = {
         const canDn = p.y < activeLad.yBot - 10;
         state.nearPrompt = {
           worldX: activeLad.x, worldY: p.y - 86,
-          label: canUp && canDn ? '[W/S/E] 爬梯上下层' : (canUp ? '[W / E] 爬铁梯上层' : '[S / E] 顺铁梯下层'),
+          label: canUp && canDn ? '[W/S] 爬梯' : (canUp ? '[W] 上梯' : '[S] 下梯'),
           onTrigger: () => {
             p.mode = 'climb';
             p._lad = activeLad;
@@ -4456,7 +4456,7 @@ window.V5_RPG_ASSETS = {
 
         if (p.mode === 'ground' && Math.abs(p.x - 735) < 68 && !state.flags.met37InBrig) {
           state.nearPrompt = {
-            worldX: 768, worldY: 336, label: '[E] 隔着铁笼对话',
+            worldX: 768, worldY: 336, label: '[E] 铁笼',
             onTrigger: () => {
               state.flags.met37InBrig = true;
               startDialogue([
@@ -4476,7 +4476,7 @@ window.V5_RPG_ASSETS = {
           };
         } else if (p.mode === 'ground' && Math.abs(p.x - 735) < 68 && state.flags.enemyPirateBurning && !state.flags.freedSanqiFromBrig) {
           state.nearPrompt = {
-            worldX: 768, worldY: 336, label: '[E] 撬开铁笼与脚镣释放37号',
+            worldX: 768, worldY: 336, label: '[E] 撬开铁笼',
             onTrigger: () => {
               state.flags.freedSanqiFromBrig = true;
               state.partner.x = 745;
@@ -4545,7 +4545,7 @@ window.V5_RPG_ASSETS = {
 
       if (Math.abs(p.x - 565) < 48 && !state.flags.carryingCannonShell && !state.flags.enemyPirateBurning) {
         state.nearPrompt = {
-          worldX: 565, worldY: PIRATE_DECK_Y - 76, label: '[E] 从弹药架抱起黄铜破甲弹',
+          worldX: 565, worldY: PIRATE_DECK_Y - 76, label: '[E] 抱起破甲弹',
           onTrigger: () => {
             state.flags.carryingCannonShell = true;
             Sound.loot();
@@ -4555,7 +4555,7 @@ window.V5_RPG_ASSETS = {
       } else if (Math.abs(p.x - 435) < 54 && !state.flags.enemyPirateBurning && !state.cannonFlight.active) {
         state.nearPrompt = {
           worldX: 435, worldY: PIRATE_DECK_Y - 82,
-          label: state.flags.carryingCannonShell ? '[E] 装填主炮并瞄准敌舰轮机舱' : '[E] 船首鱼叉主炮（先去右侧弹药架取炮弹）',
+          label: state.flags.carryingCannonShell ? '[E] 装填开火' : '主炮（未装弹）',
           onTrigger: () => {
             if (!state.flags.carryingCannonShell) {
               startDialogue([{ speaker: '小汐', bust: 1, text: '先去右边黄铜弹药架抱一枚破甲弹过来上膛！' }]);
@@ -4569,7 +4569,7 @@ window.V5_RPG_ASSETS = {
       } else if (Math.abs(p.x - 965) < 58 && state.flags.freedSanqiFromBrig) {
         state.nearPrompt = {
           worldX: 965, worldY: PIRATE_DECK_Y - 82,
-          label: state.flags.enemyPirateBurning ? '[E] 挥刀割断尾缆 · 夺下双人工作船！' : '[E] 船尾系缆（先用主炮击毁敌舰轮机舱再割缆）',
+          label: state.flags.enemyPirateBurning ? '[E] 割断尾缆' : '尾缆（敌舰仍在逼近）',
           onTrigger: () => {
             if (!state.flags.enemyPirateBurning) {
               startDialogue([{ speaker: '小汐', bust: 1, text: '敌方护卫舰炮口还盯着咱们！先去左侧弹药架取炮弹，用船首主炮轰瘫敌舰轮机舱再来割断尾缆！' }]);
@@ -4583,7 +4583,7 @@ window.V5_RPG_ASSETS = {
                 jumpToChapter('mothership');
                 saveGameProgress();
                 startDialogue([
-                  { speaker: '小汐', bust: 0, text: '甩开海盗了！现在主船是【RPG亲自操控模式】——默认操控我用 A/D 走动、W/S 爬舱梯，也可以点左上角两个小头像（或按 Tab）随时切换操控三七！' }
+                  { speaker: '小汐', bust: 0, text: '总算甩开海盗了！以后这艘双人工作船就是咱们的家——三七，舱里的蒸馏炉交给你照看，我去甲板掌舵。' }
                 ]);
               }
             );
@@ -4910,7 +4910,7 @@ window.V5_RPG_ASSETS = {
           const regName = sb.regionLabel || (REGION_THEMES[sb.regionThemeKey] && REGION_THEMES[sb.regionThemeKey].name) || '外海';
           state.nearPrompt = {
             worldX: geo.x0 + 115, worldY: geo.upperDeckY - 78,
-            label: atAtollHere ? '[E] 乘尾吊小船登岸（锈锚环礁）' : `[E] 乘尾吊小船下海探索（${regName}）`,
+            label: atAtollHere ? '[E] 放小船登岸' : `[E] 放小船 · ${regName}`,
             onTrigger: () => {
               Sound.loot();
               state.segment = 'seg2_homeland';
@@ -4944,13 +4944,13 @@ window.V5_RPG_ASSETS = {
           };
         } else if (onUpper && Math.abs(p.x - (geo.helmX - 10)) <= 36) {
           state.nearPrompt = {
-            worldX: geo.helmX - 10, worldY: geo.upperDeckY - 78, label: '[E] 掌舵打开迷雾海图航行',
+            worldX: geo.helmX - 10, worldY: geo.upperDeckY - 78, label: '[E] 掌舵航海',
             onTrigger: () => { Sound.talk(); openModal('chart'); }
           };
         } else if (onUpper && Math.abs(p.x - (geo.planterX + 18)) <= 36) {
           const pLbl = !sb.hasPlanterBuilt
-            ? '[E] 搭建甲板育苗盆 (2废钢+1黑泥土)'
-            : (sb.potPlanted ? (sb.potGrowth >= 100 ? '[E] 收获耐盐青菜' : `青菜生长中 ${Math.round(sb.potGrowth)}%`) : '[E] 播撒耐盐菜种');
+            ? '[E] 搭育苗盆 (2废钢+1泥土)'
+            : (sb.potPlanted ? (sb.potGrowth >= 100 ? '[E] 采收青菜' : `生长中 ${Math.round(sb.potGrowth)}%`) : '[E] 播种');
           state.nearPrompt = {
             worldX: geo.planterX + 18, worldY: geo.upperDeckY - 78, label: pLbl,
             onTrigger: () => {
@@ -4989,7 +4989,7 @@ window.V5_RPG_ASSETS = {
           };
         } else if (onUpper && sb.hullCols < 4 && p.x >= geo.cabinX0 + geo.cols * 128 - 16) {
           state.nearPrompt = {
-            worldX: geo.cabinX0 + geo.cols * 128 + 10, worldY: geo.upperDeckY - 78, label: `[E] 消耗6废钢扩建第4节钢板船舱`,
+            worldX: geo.cabinX0 + geo.cols * 128 + 10, worldY: geo.upperDeckY - 78, label: '[E] 扩建第4舱 (6废钢)',
             onTrigger: () => {
               if (scrapTotal >= 6) {
                 consumeFromPocketOrHold('scrap', 6);
@@ -4999,13 +4999,13 @@ window.V5_RPG_ASSETS = {
                 saveGameProgress();
                 showLootToast('scrap', '已扩建第4节钢板船舱，解锁合成台！');
               } else {
-                startDialogue([{ speaker: '三七', bust: 2, text: `扩建第4节钢板船舱需 6块废钢板（当前持有 ${scrapTotal} 块）。` }]);
+                startDialogue([{ speaker: '三七', bust: 2, text: `扩建第4节船舱还差废钢板（需 6 块，现有 ${scrapTotal} 块）。` }]);
               }
             }
           };
         } else if (!onUpper && Math.abs(p.x - (geo.bunkX + 44)) <= 42) {
           state.nearPrompt = {
-            worldX: geo.bunkX + 44, worldY: geo.lowerFloorY - 78, label: '[E] 在双人铺小憩恢复满体力',
+            worldX: geo.bunkX + 44, worldY: geo.lowerFloorY - 78, label: '[E] 小憩',
             onTrigger: () => {
               playTransitionCurtain('伴随着引擎与海浪的低鸣，在底舱铁铺上安稳睡了一觉……', 850, () => {
                 state.stamina = state.maxStamina;
@@ -5028,7 +5028,7 @@ window.V5_RPG_ASSETS = {
           const distillReady = typeof sb._nextWaterMin !== 'number' || totalNowMin >= sb._nextWaterMin;
           state.nearPrompt = {
             worldX: geo.distX + 42, worldY: geo.lowerFloorY - 78,
-            label: distillReady ? '[E] 蒸馏炉灶（取冷凝淡水 / 鲜鱼熬热汤）' : '[E] 蒸馏炉灶（鲜鱼熬热汤 · 冷凝水蓄积中）',
+            label: distillReady ? '[E] 蒸馏炉灶 · 淡水就绪' : '[E] 蒸馏炉灶',
             onTrigger: () => {
               const hasFish = countItemInSlots(state.pocket, 'bass') + countItemInSlots(state.shipHoldSlots, 'bass') + countItemInSlots(state.skiffFishSlots, 'bass') + countItemInSlots(state.skiffCargoSlots, 'bass')
                 + countItemInSlots(state.pocket, 'snapper') + countItemInSlots(state.shipHoldSlots, 'snapper') + countItemInSlots(state.skiffFishSlots, 'snapper') + countItemInSlots(state.skiffCargoSlots, 'snapper') > 0;
@@ -5081,13 +5081,13 @@ window.V5_RPG_ASSETS = {
                 doCollectWater();
               } else {
                 const leftM = Math.max(1, Math.ceil(sb._nextWaterMin - totalNowMin));
-                startDialogue([{ speaker: '三七', bust: 2, text: `冷凝管还在蓄水（约需游戏时间 ${leftM} 分钟，小憩或航行即满）；如果有鲜鱼可以直接熬热汤！` }]);
+                startDialogue([{ speaker: '三七', bust: 2, text: `冷凝管还在慢慢滴水，过会儿就蓄满了；手头有鲜鱼的话可以直接熬锅热汤。` }]);
               }
             }
           };
         } else if (!onUpper && sb.hullCols >= 4 && Math.abs(p.x - (geo.benchX + 36)) <= 40) {
           state.nearPrompt = {
-            worldX: geo.benchX + 36, worldY: geo.lowerFloorY - 78, label: '[E] 废钢精密合成台（扩建舱专属工位）',
+            worldX: geo.benchX + 36, worldY: geo.lowerFloorY - 78, label: '[E] 精密合成台',
             onTrigger: () => {
               const nScrap = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap') + countItemInSlots(state.skiffCargoSlots, 'scrap');
               const nCirc = countItemInSlots(state.pocket, 'circuit') + countItemInSlots(state.shipHoldSlots, 'circuit') + countItemInSlots(state.skiffCargoSlots, 'circuit');
@@ -5105,7 +5105,7 @@ window.V5_RPG_ASSETS = {
                 if (!addItemToPocketOrHold(id, qty)) addItemToSlots(state.skiffCargoSlots, id, qty);
               };
               startDialogue(
-                [{ speaker: '三七', bust: 2, text: `第4舱段的【废钢精密合成台】就绪（当前废钢:${nScrap} 电路:${nCirc} 鲜鱼:${nFish}），要加工哪件物资？` }],
+                [{ speaker: '三七', bust: 2, text: `合成台炉火正好（废钢 ${nScrap} · 电路 ${nCirc} · 鲜鱼 ${nFish}），要打点什么？` }],
                 [
                   {
                     label: `${canFilter ? '✅' : '🔒'} 合成【铜网净水滤芯】(耗 2废钢 + 1旧电路，售价24水币)`,
@@ -5170,7 +5170,7 @@ window.V5_RPG_ASSETS = {
           };
         } else if (!onUpper && Math.abs(p.x - geo.lockerCenterX) <= 38) {
           state.nearPrompt = {
-            worldX: geo.lockerCenterX, worldY: geo.lowerFloorY - 78, label: '[E] 打开舱内铁柜（原位储物格）',
+            worldX: geo.lockerCenterX, worldY: geo.lowerFloorY - 78, label: '[E] 舱内铁柜',
             onTrigger: () => {
               state.activeSpatialContainer === 'ship_locker' ? closeSpatialContainer() : openSpatialContainer('ship_locker');
             }
@@ -5190,7 +5190,7 @@ window.V5_RPG_ASSETS = {
       }
 
       document.getElementById('contextStatusHint').textContent =
-        `双人起始船 RPG操控中：${state.heroId === 'xiaoxi' ? '小汐' : '三七'}（点左上双头像或按Tab切换角色）`;
+        `双人起始船 · ${state.heroId === 'xiaoxi' ? '小汐' : '三七'}`;
     }
 
     // ============================================================================
@@ -5565,15 +5565,15 @@ window.V5_RPG_ASSETS = {
           ctx.fillStyle = '#f59e0b';
           ctx.fillRect(jx, LAB_1F_Y - 24, 6, 5);
           if (state.flags.labDoorUnlocked) {
-            const bobX = Math.round(Math.sin(state.time * 5.2) * 4);
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-            ctx.fillRect(jx - 62 + bobX, LAB_1F_Y - 64, 78, 20);
-            ctx.fillStyle = '#fbbf24';
-            ctx.fillRect(jx - 62 + bobX, LAB_1F_Y - 64, 3, 3);
-            ctx.fillRect(jx + 13 + bobX, LAB_1F_Y - 47, 3, 3);
-            ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('跳海逃生 →', jx - 23 + bobX, LAB_1F_Y - 50);
+            // Diegetic visual pull: pulsing amber cliff beacon & seaward wind-gust pixel chevrons
+            for (let wi = 0; wi < 3; wi++) {
+              const wp = (state.time * 1.6 + wi * 0.33) % 1;
+              const wx = Math.round(jx - 18 + wp * 34);
+              const wy = Math.round(LAB_1F_Y - 42 + wi * 9 - Math.sin(wp * Math.PI) * 5);
+              ctx.fillStyle = `rgba(253, 224, 71, ${(0.78 * (1 - wp)).toFixed(2)})`;
+              ctx.fillRect(wx, wy, 8, 2);
+              ctx.fillRect(wx + 6, wy - 2, 2, 6);
+            }
           }
           ctx.fillStyle = '#ef4444';
           ctx.fillRect(jx + 1, LAB_1F_Y - 29, 4, 3);
@@ -6183,7 +6183,7 @@ window.V5_RPG_ASSETS = {
         renderThreeTierAtoll();
         if (state.flags.pirateWarningActive) {
           const chPulse = Math.sin(state.time * 7.5) > 0;
-          const cx0 = 280, cy0 = 54, cw0 = 400, ch0 = 26;
+          const cx0 = 370, cy0 = 54, cw0 = 220, ch0 = 26;
           ctx.fillStyle = 'rgba(42, 12, 16, 0.92)';
           ctx.fillRect(cx0, cy0, cw0, ch0);
           ctx.fillStyle = chPulse ? '#ef4444' : '#f59e0b';
@@ -6192,7 +6192,7 @@ window.V5_RPG_ASSETS = {
           ctx.fillStyle = chPulse ? '#fecaca' : '#fde68a';
           ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('🚨 黑烟海盗舰高速逼近！紧握船舵向右侧全速突围 →', cx0 + cw0 / 2, cy0 + 17);
+          ctx.fillText('黑烟舰逼近 · 向东突围 →', cx0 + cw0 / 2, cy0 + 17);
         }
       } else if (IMAGES.shipTileStern && IMAGES.shipTileBow) {
         // Render our anchored 2-Person Starter Boat on the left of the excursion sea (worldX = 80..450) with Sanqi on watch!
@@ -6232,13 +6232,13 @@ window.V5_RPG_ASSETS = {
           const tagX = Math.max(76, mbX + 115 + Math.round(midSpan * 0.65));
           const tagY = mbDeckY - 94;
           ctx.fillStyle = 'rgba(13, 19, 28, 0.84)';
-          ctx.fillRect(tagX - 68, tagY, 136, 17);
+          ctx.fillRect(tagX - 38, tagY, 76, 17);
           ctx.fillStyle = '#d9a441';
-          ctx.fillRect(tagX - 68, tagY, 2, 2); ctx.fillRect(tagX + 66, tagY, 2, 2);
+          ctx.fillRect(tagX - 38, tagY, 2, 2); ctx.fillRect(tagX + 36, tagY, 2, 2);
           ctx.fillStyle = '#fde68a';
           ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('⚓ 双人起始船（左靠返航）', tagX, tagY + 12);
+          ctx.fillText('⚓ 起始船', tagX, tagY + 12);
         }
         // Compact riveted Outer-Sea Excursion Regional Status Plaque (top-center, y=54..80)
         const thInfo = REGION_THEMES[themeKey] || REGION_THEMES.shallows;
@@ -6412,8 +6412,8 @@ window.V5_RPG_ASSETS = {
             ctx.textAlign = 'center';
             const fName = (ITEMS_DB[fg.fishId] && ITEMS_DB[fg.fishId].name) || '海鱼';
             const barTitle = inCrit
-              ? '⚡ 完美金区！立刻 [E] 双倍暴击！'
-              : (inZone ? `✅ 绿区咬钩！按 [E] 收起${fName}` : `🎯 瞄准绿/金区 [E] 钓${fName} · [Esc]取消`);
+              ? `✦ 完美收竿 · ${fName}`
+              : (inZone ? `收竿 · ${fName}` : `${fName}`);
             ctx.fillText(barTitle, bx + bw / 2, by - 5);
             ctx.fillStyle = '#1e293b';
             ctx.fillRect(bx, by, bw, bh);
@@ -6820,7 +6820,14 @@ window.V5_RPG_ASSETS = {
           const breathH = Math.round(68 * (1 + Math.sin(state.time * 2.5) * 0.015));
           ctx.drawImage(IMAGES.sanqiCaged, 742, 452 - breathH + swayY, 58, breathH);
         }
-        if (IMAGES.pirCage) ctx.drawImage(IMAGES.pirCage, 718, 348 + swayY);
+        if (IMAGES.pirCage) {
+          const cagePulse = (!state.flags.met37InBrig || (state.flags.enemyPirateBurning && !state.flags.freedSanqiFromBrig));
+          if (cagePulse) {
+            const ga = 0.35 + 0.45 * Math.abs(Math.sin(state.time * 4.2));
+            drawSpriteEdgeGlow(IMAGES.pirCage, 718, 348 + swayY, IMAGES.pirCage.width, IMAGES.pirCage.height, '#fde68a', ga);
+          }
+          ctx.drawImage(IMAGES.pirCage, 718, 348 + swayY);
+        }
 
         if (state.flags.freedSanqiFromBrig && state.partner.active && state.partner.plane === 'brig') {
           const pt = state.partner;
@@ -6854,24 +6861,13 @@ window.V5_RPG_ASSETS = {
           ctx.textAlign = 'center';
           ctx.fillText(callMsg, cbX, cbY - 4);
         }
-        const bpx = 280, bpy = 54, bpw = 400, bph = 26;
-        ctx.fillStyle = 'rgba(15, 22, 31, 0.88)';
-        ctx.fillRect(bpx, bpy, bpw, bph);
-        ctx.fillStyle = brigDone ? '#34d399' : (brigReady ? '#fbbf24' : (brigMet ? '#f97316' : '#38bdf8'));
-        ctx.fillRect(bpx, bpy, 3, 3); ctx.fillRect(bpx + bpw - 3, bpy, 3, 3);
-        ctx.fillRect(bpx, bpy + bph - 3, 3, 3); ctx.fillRect(bpx + bpw - 3, bpy + bph - 3, 3, 3);
-        ctx.fillStyle = brigDone ? '#6ee7b7' : (brigReady ? '#fef08a' : (brigMet ? '#fde68a' : '#e0f2fe'));
-        ctx.font = 'bold 11px "Inter", "Noto Sans SC", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(
-          brigDone
-            ? '✅ 三七已救出！爬梯上甲板去船尾按 [E] 割缆夺船'
-            : (brigReady
-              ? '🔑 敌舰已起火！快去右舷铁笼按 [E] 撬锁救出三七'
-              : (brigMet ? '🔥 黑烟团来袭！爬左舷铁梯上甲板装弹轰瘫敌舰' : '💬 向右走到铁笼前按 [E]，与被关押的少年对话')),
-          bpx + bpw / 2,
-          bpy + 17
-        );
+        // Diegetic visual cue: warm amber lantern glow at left hatch ladder when player needs to climb up
+        if (state.flags.met37InBrig && (!state.flags.enemyPirateBurning || state.flags.freedSanqiFromBrig)) {
+          const lp = 0.35 + 0.40 * Math.abs(Math.sin(state.time * 4.5));
+          ctx.fillStyle = `rgba(253, 224, 71, ${lp.toFixed(2)})`;
+          ctx.fillRect(194, 174, 24, 3);
+          ctx.fillRect(198, 168, 16, 2);
+        }
         return;
       }
 
@@ -6993,7 +6989,11 @@ window.V5_RPG_ASSETS = {
 
       if (IMAGES.pirAmmo) {
         const amX = Math.round(542 - state.cameraX);
-        ctx.drawImage(IMAGES.pirAmmo, amX, deckY - 44, 52, 44);
+        if (!state.flags.enemyPirateBurning && !state.flags.carryingCannonShell) {
+            const ga = 0.42 + 0.45 * Math.abs(Math.sin(state.time * 4.8));
+            drawSpriteEdgeGlow(IMAGES.pirAmmo, amX, deckY - 44, 52, 44, '#fde68a', ga);
+          }
+          ctx.drawImage(IMAGES.pirAmmo, amX, deckY - 44, 52, 44);
         if (!state.flags.enemyPirateBurning && !state.carryingShell) {
           const gA = 0.55 + 0.4 * Math.sin(state.time * 6.2);
           const bobA = Math.round(Math.sin(state.time * 4.5) * 2);
@@ -7006,7 +7006,11 @@ window.V5_RPG_ASSETS = {
       if (IMAGES.pirCannon) {
         const recoilDx = (state.cannonFlight.active && state.cannonFlight.t < 0.14) ? 5 : 0;
         const cnX = Math.round(388 - state.cameraX + recoilDx);
-        ctx.drawImage(IMAGES.pirCannon, cnX, deckY - 62, 92, 62);
+        if (!state.flags.enemyPirateBurning && state.flags.carryingCannonShell) {
+            const ga = 0.45 + 0.45 * Math.abs(Math.sin(state.time * 5.2));
+            drawSpriteEdgeGlow(IMAGES.pirCannon, cnX, deckY - 62, 92, 62, '#6ee7b7', ga);
+          }
+          ctx.drawImage(IMAGES.pirCannon, cnX, deckY - 62, 92, 62);
         if (state.carryingShell && !state.flags.enemyPirateBurning && !state.cannonAim.active) {
           const gA = 0.58 + 0.38 * Math.sin(state.time * 6.8);
           const bobC = Math.round(Math.sin(state.time * 4.8) * 2);
@@ -7018,7 +7022,11 @@ window.V5_RPG_ASSETS = {
       }
       if (IMAGES.pirBollard) {
         const blX = Math.round(952 - state.cameraX);
-        ctx.drawImage(IMAGES.pirBollard, blX, deckY - 38, 44, 38);
+        if (state.flags.enemyPirateBurning && state.flags.freedSanqiFromBrig) {
+            const ga = 0.45 + 0.45 * Math.abs(Math.sin(state.time * 5.2));
+            drawSpriteEdgeGlow(IMAGES.pirBollard, blX, deckY - 38, 44, 38, '#fde68a', ga);
+          }
+          ctx.drawImage(IMAGES.pirBollard, blX, deckY - 38, 44, 38);
         if (state.flags.freedSanqiFromBrig) {
           const gA = 0.58 + 0.38 * Math.sin(state.time * 6.2);
           const bobB = Math.round(Math.sin(state.time * 4.5) * 2);
@@ -7145,22 +7153,22 @@ window.V5_RPG_ASSETS = {
         ctx.textAlign = 'left';
         if (!state.flags.enemyPirateBurning) {
           ctx.fillStyle = '#fde68a';
-          ctx.fillText('敌方护卫舰 · 轮机舱完整', px + 22, py + 15);
+          ctx.fillText('黑烟护卫舰 · 轮机舱运转中', px + 22, py + 15);
           ctx.fillStyle = state.flags.carryingCannonShell ? '#6ee7b7' : '#cbd5e1';
           ctx.fillText(
-            state.flags.carryingCannonShell ? '炮弹已抱起：左行至船首主炮按 [E] 上膛开火！' : '步骤 1/2：右行至黄铜弹药架按 [E] 抱取破甲弹',
+            state.flags.carryingCannonShell ? '已持黄铜破甲弹' : '主炮空膛',
             px + 22, py + 29
           );
         } else if (!state.flags.freedSanqiFromBrig) {
           ctx.fillStyle = '#6ee7b7';
-          ctx.fillText('敌舰已起火瘫痪！海盗甲板陷入混乱', px + 22, py + 15);
+          ctx.fillText('敌舰轮机舱起火瘫痪', px + 22, py + 15);
           ctx.fillStyle = '#fef3c7';
-          ctx.fillText('快从舱梯下底舱撬锁救出三七，再汇合夺船！', px + 22, py + 29);
+          ctx.fillText('底舱铁笼待开启', px + 22, py + 29);
         } else {
           ctx.fillStyle = '#6ee7b7';
-          ctx.fillText('三七已安全归队！撤离时机已到', px + 22, py + 15);
+          ctx.fillText('三七已脱困归队', px + 22, py + 15);
           ctx.fillStyle = '#fef08a';
-          ctx.fillText('右行至船尾吊艇按 [E] 挥刀割缆，夺下双人工作船！', px + 22, py + 29);
+          ctx.fillText('船尾系缆待割断', px + 22, py + 29);
         }
       }
 
@@ -7171,7 +7179,7 @@ window.V5_RPG_ASSETS = {
         ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
         ctx.strokeRect(targetX - 38, targetY - 26, 76, 52);
         ctx.fillStyle = '#fde68a'; ctx.font = 'bold 12px "Inter", "Noto Sans SC", sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('敌舰弱点：蒸汽轮机舱', targetX, targetY - 34);
+        ctx.fillText('蒸汽轮机舱', targetX, targetY - 34);
 
         const rx = targetX + Math.sin(state.cannonAim.reticlePhase) * 82;
         const ry = targetY + Math.cos(state.cannonAim.reticlePhase * 1.3) * 14;
@@ -7193,7 +7201,7 @@ window.V5_RPG_ASSETS = {
         ctx.beginPath(); ctx.moveTo(rx - 22, ry); ctx.lineTo(rx + 22, ry); ctx.moveTo(rx, ry - 22); ctx.lineTo(rx, ry + 22); ctx.stroke();
 
         // Handcrafted riveted plaque positioned cleanly ABOVE the bottom pocket bar (y=414..452)
-        const bx = 205, by = 414, bw = 550, bh = 38;
+        const bx = 350, by = 414, bw = 260, bh = 34;
         ctx.fillStyle = '#151c24'; ctx.fillRect(bx, by, bw, bh);
         ctx.fillStyle = isLocked ? '#34d399' : '#d9a441';
         ctx.fillRect(bx, by, 4, 4); ctx.fillRect(bx + bw - 4, by, 4, 4);
@@ -7201,7 +7209,7 @@ window.V5_RPG_ASSETS = {
         ctx.fillStyle = isLocked ? '#6ee7b7' : '#fef3c7';
         ctx.font = 'bold 13px "Inter", "Noto Sans SC", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(isLocked ? '🎯 弱点已锁定！按 [E] / 点击发射（[Esc] 取消）' : '准星压住【蒸汽轮机舱】时按 [E] / 点击发射（[Esc] 取消）', 480, by + 23);
+        ctx.fillText(isLocked ? '✦ 锁定 · [E] 开火' : '瞄准轮机舱 · [E] 开火', 480, by + 21);
       }
     }
 
@@ -7271,10 +7279,18 @@ window.V5_RPG_ASSETS = {
       if (IMAGES.tileLadder) ctx.drawImage(IMAGES.tileLadder, geo.ladderX - 16, deckY - 4, 32, 132);
 
       // 5) Davit-Hung 0° Exploration Skiff
-      if (IMAGES.walkableSkiff) ctx.drawImage(IMAGES.walkableSkiff, geo.x0 + 50, deckY - 36, 128, 48);
+      if (IMAGES.walkableSkiff) {
+        const nearSkiff = state.player.onUpperDeck && Math.abs(state.player.x - (geo.x0 + 112)) < 68;
+        if (nearSkiff) drawSpriteEdgeGlow(IMAGES.walkableSkiff, geo.x0 + 50, deckY - 36, 128, 48, '#fde68a', 0.55 + 0.35 * Math.abs(Math.sin(state.time * 5)));
+        ctx.drawImage(IMAGES.walkableSkiff, geo.x0 + 50, deckY - 36, 128, 48);
+      }
 
       // 6) Human-Scaled Proportional Ship Stations (50px Open Helm, Optional Planter, 74px Bunk, 78px Distiller, 72px Locker)
-      if (IMAGES.propOpenHelm) ctx.drawImage(IMAGES.propOpenHelm, geo.helmX - 18, deckY - IMAGES.propOpenHelm.height);
+      if (IMAGES.propOpenHelm) {
+        const nearHelm = state.player.onUpperDeck && Math.abs(state.player.x - geo.helmX) < 58;
+        if (nearHelm) drawSpriteEdgeGlow(IMAGES.propOpenHelm, geo.helmX - 18, deckY - IMAGES.propOpenHelm.height, IMAGES.propOpenHelm.width, IMAGES.propOpenHelm.height, '#fde68a', 0.58 + 0.32 * Math.abs(Math.sin(state.time * 5)));
+        ctx.drawImage(IMAGES.propOpenHelm, geo.helmX - 18, deckY - IMAGES.propOpenHelm.height);
+      }
       if (sb.hasPlanterBuilt && IMAGES.atollPlanters) {
         ctx.drawImage(IMAGES.atollPlanters, 0, 0, 82, IMAGES.atollPlanters.height, geo.planterX, deckY - 38, 60, 38);
         if (sb.potPlanted) {
@@ -7331,23 +7347,33 @@ window.V5_RPG_ASSETS = {
         ctx.fillRect(bx + 9, deckY - 12, 3, 3);
         ctx.fillRect(bx + 2, deckY - 5, 3, 3);
         ctx.fillRect(bx + 9, deckY - 5, 3, 3);
+        // Diegetic expansion flange cue: when >=6 scrap, subtle emerald-gold weld-frame glints replace text billboard
         const scrapNow = countItemInSlots(state.pocket, 'scrap') + countItemInSlots(state.shipHoldSlots, 'scrap') + countItemInSlots(state.skiffCargoSlots, 'scrap');
         const bayReady = scrapNow >= 6;
-        const plaqueW = bayReady ? 136 : 144;
-        const px = bx - Math.round(plaqueW / 2) + 8, py = deckY + 14 + Math.round(bob * 0.4);
-        ctx.fillStyle = bayReady ? 'rgba(10, 32, 28, 0.92)' : 'rgba(17, 24, 33, 0.88)';
-        ctx.fillRect(px, py, plaqueW, 20);
-        ctx.fillStyle = bayReady ? '#34d399' : '#d9a441';
-        ctx.fillRect(px, py, 2, 2); ctx.fillRect(px + plaqueW - 2, py, 2, 2);
-        ctx.fillRect(px, py + 18, 2, 2); ctx.fillRect(px + plaqueW - 2, py + 18, 2, 2);
-        ctx.fillStyle = bayReady ? '#6ee7b7' : '#fde68a';
-        ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(bayReady ? '✅ 船首可扩建第4舱！' : `🔧 扩建第4舱 (${scrapNow}/6废钢)`, px + plaqueW / 2, py + 14);
+        if (bayReady) {
+          const glowA = 0.35 + 0.45 * Math.abs(Math.sin(state.time * 4.4));
+          ctx.save();
+          ctx.strokeStyle = `rgba(110, 231, 183, ${glowA.toFixed(2)})`;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.strokeRect(bx - 1, deckY - 15, 16, 16);
+          ctx.restore();
+        }
       }
-      if (IMAGES.propBunk2) ctx.drawImage(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height);
+      if (IMAGES.propBunk2) {
+        const nearBunk = !state.player.onUpperDeck && Math.abs(state.player.x - (geo.bunkX + 46)) < 62;
+        if (nearBunk) drawSpriteEdgeGlow(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height, IMAGES.propBunk2.width, IMAGES.propBunk2.height, '#fde68a', 0.55 + 0.35 * Math.abs(Math.sin(state.time * 5)));
+        ctx.drawImage(IMAGES.propBunk2, geo.bunkX, floorY - IMAGES.propBunk2.height);
+      }
       if (IMAGES.propDistStove) {
         const stoveTopY = floorY - IMAGES.propDistStove.height;
+        const nearDist = !state.player.onUpperDeck && Math.abs(state.player.x - (geo.distX + 45)) < 62;
+        const waterReadyNow = (state.dayCount * 1440 + state.clockMinutes) >= (sb._nextWaterMin || 0);
+        if (nearDist || waterReadyNow) {
+          const gCol = nearDist ? '#fde68a' : '#7dd3fc';
+          const gA = (nearDist ? 0.55 : 0.25) + 0.30 * Math.abs(Math.sin(state.time * 4.5));
+          drawSpriteEdgeGlow(IMAGES.propDistStove, geo.distX, stoveTopY, IMAGES.propDistStove.width, IMAGES.propDistStove.height, gCol, gA);
+        }
         ctx.drawImage(IMAGES.propDistStove, geo.distX, stoveTopY);
         // Live warm amber firebox glow pulsing inside the distillation stove base
         const fireFlicker = 0.26 + Math.sin(state.time * 8.5) * 0.08 + Math.cos(state.time * 13.7) * 0.05;
@@ -7459,7 +7485,11 @@ window.V5_RPG_ASSETS = {
         ctx.fillStyle = wg;
         ctx.fillRect(wx + 6, wy - 92, 74, 54);
       }
-      if (IMAGES.propSteelLocker) ctx.drawImage(IMAGES.propSteelLocker, geo.lockerX, floorY - IMAGES.propSteelLocker.height);
+      if (IMAGES.propSteelLocker) {
+        const nearLock = !state.player.onUpperDeck && Math.abs(state.player.x - geo.lockerCenterX) < 58;
+        if (nearLock) drawSpriteEdgeGlow(IMAGES.propSteelLocker, geo.lockerX, floorY - IMAGES.propSteelLocker.height, IMAGES.propSteelLocker.width, IMAGES.propSteelLocker.height, '#fde68a', 0.55 + 0.35 * Math.abs(Math.sin(state.time * 5)));
+        ctx.drawImage(IMAGES.propSteelLocker, geo.lockerX, floorY - IMAGES.propSteelLocker.height);
+      }
 
       // 7) Draw Non-Controlled Partner AI First (0.92x Full RPG Scale!)
       const pt = state.partner;
@@ -7576,13 +7606,46 @@ window.V5_RPG_ASSETS = {
       }
     }
 
+    const _edgeGlowCache = new Map();
+    function getGlowSilhouette(img, color) {
+      if (!img || !img.complete || !img.naturalWidth) return null;
+      const key = (img.src ? img.src.slice(-28) : '') + '|' + img.naturalWidth + 'x' + img.naturalHeight + '|' + color;
+      if (_edgeGlowCache.has(key)) return _edgeGlowCache.get(key);
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.drawImage(img, 0, 0);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = color;
+      g.fillRect(0, 0, c.width, c.height);
+      _edgeGlowCache.set(key, c);
+      return c;
+    }
+
+    function drawSpriteEdgeGlow(img, dx, dy, dw, dh, color = '#fde68a', alpha = 0.68) {
+      const sil = getGlowSilhouette(img, color);
+      if (!sil) return;
+      const w = dw || img.naturalWidth;
+      const h = dh || img.naturalHeight;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.drawImage(sil, dx - 1, dy, w, h);
+      ctx.drawImage(sil, dx + 1, dy, w, h);
+      ctx.drawImage(sil, dx, dy - 1, w, h);
+      ctx.drawImage(sil, dx, dy + 1, w, h);
+      ctx.restore();
+    }
+
     function drawPromptTag(worldX, worldY, text) {
       ctx.save();
       const sx = Math.round(worldX - state.cameraX);
       const sy = Math.round(worldY - state.cameraY + Math.sin(state.time * 4.2) * 1.5);
-      ctx.font = '600 12px "Inter", "Noto Sans SC", sans-serif';
+      ctx.font = '600 11px "Inter", "Noto Sans SC", sans-serif';
       const tw = Math.ceil(ctx.measureText(text).width);
-      const bw = tw + 18, bh = 24;
+      const bw = tw + 14, bh = 21;
       const bx = Math.max(8, Math.min(952 - bw, sx - Math.floor(bw / 2)));
       const by = Math.max(52, sy - bh);
       state._promptRect = { x: bx, y: by, w: bw, h: bh };
