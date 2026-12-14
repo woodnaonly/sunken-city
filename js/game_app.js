@@ -1607,11 +1607,12 @@
                 ${d.equips.map((eq) => `<span class="pixel-slot px-2 py-1 rounded text-[11px] text-amber-100">⚙️ ${eq}</span>`).join('')}
               </div>
               <div id="dossierVoyageFooter" class="pixel-slot rounded px-2 py-1.5 flex flex-nowrap items-center justify-between gap-1.5 text-[10px] sm:text-[11px] whitespace-nowrap text-slate-300">
-                <span>🪙 水币 <b class="text-amber-200">${state.credits}</b></span>
-                <span>⚓ 打捞 <b class="text-sky-300">${state.flags.seg2SalvagedCount || 0}</b></span>
-                <span>🎣 渔获 <b class="text-emerald-300">${state.flags.seg2FishedCount || 0}</b></span>
-                <span>🧭 海域 <b class="text-amber-300">${(state.starterBoat.discoveredLandmarks || []).length}/${SEA_MAP_LANDMARKS.length}</b></span>
-                <span>📷 CG <b class="text-cyan-300">${STORY_CGS.filter((c) => c.unlocked).length}/${STORY_CGS.length}</b></span>
+                <span>📅 第<b class="text-slate-100">${state.dayCount}</b>天</span>
+                <span>🪙 <b class="text-amber-200">${state.credits}</b></span>
+                <span>⚓ <b class="text-sky-300">${state.flags.seg2SalvagedCount || 0}</b></span>
+                <span>🎣 <b class="text-emerald-300">${state.flags.seg2FishedCount || 0}</b></span>
+                <button type="button" data-dossier-jump="chart" class="px-1.5 py-0.5 rounded bg-[#0c1520] hover:bg-[#17283b] text-amber-300 cursor-pointer transition" title="打开迷雾海图">🧭 <b>${(state.starterBoat.discoveredLandmarks || []).length}/${SEA_MAP_LANDMARKS.length}</b></button>
+                <button type="button" data-dossier-jump="album" class="px-1.5 py-0.5 rounded bg-[#0c1520] hover:bg-[#17283b] text-cyan-300 cursor-pointer transition" title="打开剧情画册">📷 <b>${STORY_CGS.filter((c) => c.unlocked).length}/${STORY_CGS.length}</b></button>
               </div>
             </div>
           </div>
@@ -1636,6 +1637,12 @@
             renderModalContent();
           });
         }
+        wrap.querySelectorAll('[data-dossier-jump]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            Sound.talk();
+            openModal(btn.dataset.dossierJump);
+          });
+        });
         return;
       }
 
@@ -5843,14 +5850,37 @@
         }
       }
 
-      // Tier 1 Floating Blue HDPE Pontoon Dock
-      if (IMAGES.propKelpLamp) ctx.drawImage(IMAGES.propKelpLamp, Math.round(2150 - state.cameraX), ATOLL_T1_Y - IMAGES.propKelpLamp.height);
+      // Tier 1 Floating Blue HDPE Pontoon Dock + Bioluminescent Kelp Lamp Glow & Pure 0° Waterline Foam
+      if (IMAGES.propKelpLamp) {
+        const kx = Math.round(2150 - state.cameraX);
+        const ky = ATOLL_T1_Y - IMAGES.propKelpLamp.height;
+        const lampNight = (state.clockMinutes >= 1020 || state.clockMinutes < 390);
+        if (kx > -80 && kx < 1020) {
+          const kPulse = 0.78 + 0.22 * Math.sin(state.time * 3.4);
+          const kg = ctx.createRadialGradient(kx + 22, ky + 18, 2, kx + 22, ky + 18, lampNight ? 44 : 26);
+          kg.addColorStop(0, `rgba(110, 231, 183, ${((lampNight ? 0.44 : 0.22) * kPulse).toFixed(2)})`);
+          kg.addColorStop(0.55, `rgba(56, 189, 248, ${((lampNight ? 0.18 : 0.08) * kPulse).toFixed(2)})`);
+          kg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+          ctx.fillStyle = kg;
+          ctx.fillRect(kx - 24, ky - 26, 92, 88);
+        }
+        ctx.drawImage(IMAGES.propKelpLamp, kx, ky);
+      }
       if (IMAGES.propRebarNet) ctx.drawImage(IMAGES.propRebarNet, Math.round(2435 - state.cameraX), ATOLL_T1_Y - IMAGES.propRebarNet.height);
       if (IMAGES.atollNotice) ctx.drawImage(IMAGES.atollNotice, Math.round(2655 - state.cameraX), ATOLL_T1_Y - IMAGES.atollNotice.height);
       if (IMAGES.tilePontoon) {
         for (let tx = 2090; tx < 2858; tx += 192) {
           const sx = Math.round(tx - state.cameraX);
-          if (sx > -200 && sx < 980) ctx.drawImage(IMAGES.tilePontoon, sx, ATOLL_T1_Y, 192, 52);
+          if (sx > -200 && sx < 980) {
+            ctx.drawImage(IMAGES.tilePontoon, sx, ATOLL_T1_Y, 192, 52);
+            // Pure 0° flat horizontal waterline lap foam beneath floating HDPE pontoon
+            const lap = Math.round(Math.sin(state.time * 2.6 + tx * 0.015) * 4);
+            ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+            ctx.fillRect(sx + 10 + lap, ATOLL_T1_Y + 46, 68, 2);
+            ctx.fillRect(sx + 104 - lap, ATOLL_T1_Y + 47, 74, 2);
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.24)';
+            ctx.fillRect(sx + 28 - lap, ATOLL_T1_Y + 51, 128, 1);
+          }
         }
       }
 
@@ -6335,8 +6365,36 @@
       const deckY = geo.upperDeckY + bob;
       const floorY = geo.lowerFloorY + bob;
 
-      // 1) Calibrated Stern Module (deck_y = 82)
+      // 1) Calibrated Stern Module (deck_y = 82) + Live Underwater Propeller Churn & Pure 0° Hull Waterline Foam
       if (IMAGES.shipTileStern) ctx.drawImage(IMAGES.shipTileStern, geo.x0, deckY - 82);
+      const propX = geo.x0 + 38, propY = floorY + 12;
+      const sailBoost = sb.sailing ? 2.4 : 1.0;
+      const bubbleCount = sb.sailing ? 9 : 5;
+      for (let bi = 0; bi < bubbleCount; bi++) {
+        const bp = (state.time * (0.58 * sailBoost) + bi / bubbleCount) % 1;
+        const bx = Math.round(propX - 8 - bp * (sb.sailing ? 72 : 34));
+        const by = Math.round(propY + Math.sin(state.time * 5 + bi * 1.9) * 5 - bp * 8);
+        const bSz = bi % 2 === 0 ? 3 : 2;
+        ctx.fillStyle = `rgba(224, 242, 254, ${(0.58 * (1 - bp)).toFixed(2)})`;
+        ctx.fillRect(bx, by, bSz, bSz);
+      }
+      // Pure 0° horizontal waterline foam streaks along the modular hull
+      const hullFoamRight = geo.cabinX0 + geo.cols * 128 + 102;
+      for (let fx = geo.x0 + 46; fx < hullFoamRight; fx += 72) {
+        const shift = Math.round(Math.sin(state.time * (2.4 * sailBoost) + fx * 0.04) * 5);
+        const fw = Math.min(46, hullFoamRight - fx);
+        ctx.fillStyle = sb.sailing ? 'rgba(224, 242, 254, 0.56)' : 'rgba(224, 242, 254, 0.36)';
+        ctx.fillRect(fx + shift, floorY + 13, fw, 2);
+      }
+      if (sb.sailing) {
+        for (let sp = 0; sp < 5; sp++) {
+          const spP = (state.time * 2.1 + sp * 0.2) % 1;
+          const spX = Math.round(hullFoamRight + 4 - spP * 26);
+          const spY = Math.round(floorY + 10 - Math.sin(spP * Math.PI) * 14);
+          ctx.fillStyle = `rgba(240, 249, 255, ${(0.75 * (1 - spP)).toFixed(2)})`;
+          ctx.fillRect(spX, spY, 2, 2);
+        }
+      }
 
       // 2) Modular 128x136 0° Steel Cabin Columns + 25px Hip-High Railing
       for (let col = 0; col < geo.cols; col++) {
