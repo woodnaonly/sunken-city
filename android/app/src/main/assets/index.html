@@ -3683,6 +3683,15 @@ window.V5_RPG_ASSETS = {
                   startDialogue([{ speaker: '小汐', bust: 1, text: '体力不够了！点下方随身栏吃块咸鱼干或回环礁睡一觉吧。' }]);
                   return;
                 }
+                let salvDest = null;
+                if (addItemToSlots(state.skiffCargoSlots, underLoot.itemId, 1)) salvDest = '存入小船铝货箱';
+                else if (addItemToSlots(state.pocket, underLoot.itemId, 1)) salvDest = '货箱已满，装入随身栏';
+                else if (addItemToSlots(state.shipHoldSlots, underLoot.itemId, 1)) salvDest = '已转存主船铁柜';
+                if (!salvDest) {
+                  Sound.alarm();
+                  showLootToast(underLoot.itemId, '所有储物格已满，请先整理物资！');
+                  return;
+                }
                 state.stamina -= 10;
                 underLoot.used = true;
                 p.actionTimer = 0.55; p.actionFrame = 14;
@@ -3697,16 +3706,12 @@ window.V5_RPG_ASSETS = {
                     r: 2 + Math.floor(Math.random() * 3)
                   });
                 }
-                let salvDest = null;
-                if (addItemToSlots(state.skiffCargoSlots, underLoot.itemId, 1)) salvDest = '存入小船铝货箱';
-                else if (addItemToSlots(state.pocket, underLoot.itemId, 1)) salvDest = '货箱已满，装入随身栏';
-                else if (addItemToSlots(state.shipHoldSlots, underLoot.itemId, 1)) salvDest = '已转存主船铁柜';
                 state.flags.seg2SalvagedCount++;
                 Sound.loot();
                 renderBottomPocketBar();
                 if (state.activeSpatialContainer === 'skiff_box') renderSpatialContainerDom();
                 saveGameProgress();
-                showLootToast(underLoot.itemId, salvDest ? `+1 (${salvDest})` : '所有储物格已满，请先整理物资！');
+                showLootToast(underLoot.itemId, `+1 (${salvDest})`);
               }
             };
           } else if (Math.abs(sk.localX - (-132)) <= 28) {
@@ -3758,7 +3763,7 @@ window.V5_RPG_ASSETS = {
           } else if (!sk.fromMothership && sk.x >= 1860 && sk.localX >= 115 && !state.flags.pirateWarningActive) {
             state.nearPrompt = {
               worldX: 2105, worldY: ATOLL_T1_Y - 78, label: '[E] 踏上锈锚环礁底层浮筒码头',
-              onTrigger: () => { closeSpatialContainer(); sk.aboard = false; p.x = 2130; p.y = ATOLL_T1_Y; Sound.step(); }
+              onTrigger: () => { closeSpatialContainer(); sk.aboard = false; p.x = 2130; p.y = ATOLL_T1_Y; Sound.step(); saveGameProgress(); }
             };
           }
         }
@@ -6929,6 +6934,17 @@ window.V5_RPG_ASSETS = {
       const inSweet = c >= fg.zoneStart && c <= (fg.zoneStart + fg.zoneWidth);
 
       if (inCrit || inSweet) {
+        const qty = inCrit ? 2 : 1;
+        const catchId = (inCrit && school.itemId === 'bass') ? 'snapper' : school.itemId;
+        let fishDest = null;
+        if (addItemToSlots(state.skiffFishSlots, catchId, qty)) fishDest = '存入活鱼桶';
+        else if (addItemToSlots(state.pocket, catchId, qty)) fishDest = '鱼桶已满，装入随身栏';
+        else if (addItemToSlots(state.shipHoldSlots, catchId, qty)) fishDest = '已转存主船铁柜';
+        if (!fishDest) {
+          Sound.alarm();
+          showLootToast(catchId, '所有储物格已满，请先整理物资！');
+          return;
+        }
         state.stamina = Math.max(0, state.stamina - 8);
         for (let si = 0; si < 14; si++) {
           state.skiffSplashes.push({
@@ -6941,12 +6957,6 @@ window.V5_RPG_ASSETS = {
           });
         }
         school.used = true;
-        const qty = inCrit ? 2 : 1;
-        const catchId = (inCrit && school.itemId === 'bass') ? 'snapper' : school.itemId;
-        let fishDest = null;
-        if (addItemToSlots(state.skiffFishSlots, catchId, qty)) fishDest = '存入活鱼桶';
-        else if (addItemToSlots(state.pocket, catchId, qty)) fishDest = '鱼桶已满，装入随身栏';
-        else if (addItemToSlots(state.shipHoldSlots, catchId, qty)) fishDest = '已转存主船铁柜';
         state.flags.seg2FishedCount++;
         if (inCrit) Sound.critLoot(); else Sound.loot();
         renderBottomPocketBar();
@@ -6954,9 +6964,7 @@ window.V5_RPG_ASSETS = {
         saveGameProgress();
         showLootToast(
           catchId,
-          fishDest
-            ? (inCrit ? `+${qty} 暴击满竿！(${fishDest})` : `+1 (${fishDest})`)
-            : '所有储物格已满，请先整理物资！'
+          inCrit ? `+${qty} 暴击满竿！(${fishDest})` : `+1 (${fishDest})`
         );
       } else {
         state.stamina = Math.max(0, state.stamina - 3);
@@ -7176,12 +7184,12 @@ window.V5_RPG_ASSETS = {
         else if (k === 'w' || e.key === 'ArrowUp') { state.keys.up = true; e.preventDefault(); }
         else if (k === 's' || e.key === 'ArrowDown') { state.keys.down = true; e.preventDefault(); }
         else if (k === 'e' || e.key === ' ') { e.preventDefault(); handlePrimaryInteract(); }
-        else if (k === 'c' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'character' ? closeModal() : openModal('character'); }
-        else if (k === 'b' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'bag' ? closeModal() : openModal('bag'); }
-        else if (k === 'm' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'chart' ? closeModal() : openModal('chart'); }
-        else if (k === 'j' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'journal' ? closeModal() : openModal('journal'); }
-        else if (k === 'g' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'album' ? closeModal() : openModal('album'); }
-        else if (k === 'o' && !state.titleOpen) { e.preventDefault(); state.modalOpen && state.modalView === 'settings' ? closeModal() : openModal('settings'); }
+        else if (k === 'c' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'character' ? closeModal() : openModal('character'); }
+        else if (k === 'b' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'bag' ? closeModal() : openModal('bag'); }
+        else if (k === 'm' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'chart' ? closeModal() : openModal('chart'); }
+        else if (k === 'j' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'journal' ? closeModal() : openModal('journal'); }
+        else if (k === 'g' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'album' ? closeModal() : openModal('album'); }
+        else if (k === 'o' && !state.titleOpen && !state.fishingGame.active && !state.cannonAim.active && !state.sleepAnim.active) { e.preventDefault(); state.modalOpen && state.modalView === 'settings' ? closeModal() : openModal('settings'); }
         else if (e.key === 'Escape') {
           if (state.cannonAim && state.cannonAim.active) { state.cannonAim.active = false; renderBottomPocketBar(); }
           else if (state.fishingGame && state.fishingGame.active) { state.fishingGame.active = false; state.player.mode = 'ground'; }
