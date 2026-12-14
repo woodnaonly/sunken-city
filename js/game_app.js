@@ -872,8 +872,15 @@
         btn.className = 'pixel-slot w-8 h-8 sm:w-10 sm:h-10 rounded relative flex items-center justify-center';
         if (slot && ITEMS_DB[slot.id]) {
           const item = ITEMS_DB[slot.id];
-          btn.title = `${item.name} x${slot.qty}`;
-          btn.innerHTML = `<canvas width="40" height="40" class="pixel-img w-6 h-6 sm:w-7 sm:h-7"></canvas>
+          const isConsumable = (item.stamina > 0 || (item.hp && item.hp > 0));
+          const tipParts = [`[${idx + 1}] ${item.name} ×${slot.qty}`];
+          if (item.stamina > 0) tipParts.push(`+${item.stamina}体力`);
+          if (item.hp && item.hp > 0) tipParts.push(`+${item.hp}生命`);
+          if (!isConsumable && item.price > 0) tipParts.push(`售价🪙${item.price}`);
+          btn.title = tipParts.join(' · ');
+          btn.innerHTML = `<span class="absolute top-0 left-0.5 text-[8px] font-mono text-slate-400/80 leading-none">${idx + 1}</span>
+                           ${isConsumable ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-400" title="可直接使用补给"></span>' : ''}
+                           <canvas width="40" height="40" class="pixel-img w-6 h-6 sm:w-7 sm:h-7"></canvas>
                            <span class="absolute bottom-0 right-0.5 text-[9px] sm:text-[10px] font-bold text-amber-200">${slot.qty}</span>`;
           drawItemIconToCanvas(btn.querySelector('canvas'), item.icon);
           btn.addEventListener('click', (e) => {
@@ -4935,9 +4942,33 @@
         ctx.fillStyle = ledCol;
         ctx.fillRect(doorLedX - 3, LAB_1F_Y - 121, 6, 4);
       }
-      if (!state.flags.labDoorUnlocked) {
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.76)';
-        ctx.fillRect(Math.round(1044 - state.cameraX), LAB_1F_Y - 130, 7, 130);
+      {
+        const lx = Math.round(1044 - state.cameraX);
+        if (lx > -30 && lx < 990) {
+          if (!state.flags.labDoorUnlocked) {
+            const lasP = 0.72 + 0.28 * Math.sin(state.time * 14);
+            const lg = ctx.createLinearGradient(lx - 14, LAB_1F_Y - 130, lx + 21, LAB_1F_Y - 130);
+            lg.addColorStop(0, 'rgba(239, 68, 68, 0)');
+            lg.addColorStop(0.5, `rgba(239, 68, 68, ${(0.42 * lasP).toFixed(2)})`);
+            lg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+            ctx.fillStyle = lg;
+            ctx.fillRect(lx - 14, LAB_1F_Y - 130, 35, 130);
+            ctx.fillStyle = `rgba(239, 68, 68, ${(0.82 * lasP).toFixed(2)})`;
+            ctx.fillRect(lx, LAB_1F_Y - 130, 7, 130);
+            ctx.fillStyle = `rgba(254, 226, 226, ${(0.92 * lasP).toFixed(2)})`;
+            ctx.fillRect(lx + 2, LAB_1F_Y - 130, 3, 130);
+            // Top & bottom steel emitter nodes
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(lx - 3, LAB_1F_Y - 134, 13, 6);
+            ctx.fillRect(lx - 3, LAB_1F_Y - 5, 13, 6);
+          } else {
+            // Subtle emerald unlocked clearance beacon on top emitter
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(lx - 3, LAB_1F_Y - 134, 13, 6);
+            ctx.fillStyle = '#34d399';
+            ctx.fillRect(lx + 1, LAB_1F_Y - 132, 5, 3);
+          }
+        }
       }
 
       // 1F Electrified Green Nutrient Spill (x = 520 .. 775)
@@ -5649,17 +5680,25 @@
 
           if (state.fishingGame.active) {
             const fg = state.fishingGame;
-            const bw = 166, bh = 16;
+            const inCrit = fg.cursor >= fg.critStart && fg.cursor <= (fg.critStart + fg.critWidth);
+            const inZone = fg.cursor >= fg.zoneStart && fg.cursor <= (fg.zoneStart + fg.zoneWidth);
+            const bw = 186, bh = 16;
             const bx = Math.max(12, Math.min(948 - bw, fx - Math.floor(bw / 2)));
             const by = deckFootY - 122;
-            ctx.fillStyle = '#0f1722';
-            ctx.fillRect(bx - 3, by - 17, bw + 6, bh + 21);
-            ctx.fillStyle = '#d9a441';
-            ctx.fillRect(bx - 3, by - 17, 3, 3); ctx.fillRect(bx + bw, by - 17, 3, 3);
-            ctx.fillStyle = '#fde68a';
+            ctx.fillStyle = inCrit ? '#231c0b' : (inZone ? '#0b221a' : '#0f1722');
+            ctx.fillRect(bx - 3, by - 18, bw + 6, bh + 22);
+            const rivetCol = inCrit ? '#fde047' : (inZone ? '#34d399' : '#d9a441');
+            ctx.fillStyle = rivetCol;
+            ctx.fillRect(bx - 3, by - 18, 3, 3); ctx.fillRect(bx + bw, by - 18, 3, 3);
+            ctx.fillRect(bx - 3, by + bh + 1, 3, 3); ctx.fillRect(bx + bw, by + bh + 1, 3, 3);
+            ctx.fillStyle = inCrit ? '#fef08a' : (inZone ? '#6ee7b7' : '#fde68a');
             ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('🎯 绿/金区[E]收竿 · [Esc]取消', bx + bw / 2, by - 5);
+            const fName = (ITEMS_DB[fg.fishId] && ITEMS_DB[fg.fishId].name) || '海鱼';
+            const barTitle = inCrit
+              ? '⚡ 完美金区！立刻 [E] 双倍暴击！'
+              : (inZone ? `✅ 绿区咬钩！按 [E] 收起${fName}` : `🎯 瞄准绿/金区 [E] 钓${fName} · [Esc]取消`);
+            ctx.fillText(barTitle, bx + bw / 2, by - 5);
             ctx.fillStyle = '#1e293b';
             ctx.fillRect(bx, by, bw, bh);
             ctx.fillStyle = '#10b981';
@@ -5667,7 +5706,7 @@
             ctx.fillStyle = '#fbbf24';
             ctx.fillRect(bx + Math.round(fg.critStart * bw), by + 1, Math.round(fg.critWidth * bw), bh - 2);
             const cxNeedle = bx + Math.round(fg.cursor * bw);
-            ctx.fillStyle = '#f8fafc';
+            ctx.fillStyle = inCrit ? '#fef08a' : (inZone ? '#6ee7b7' : '#f8fafc');
             ctx.fillRect(cxNeedle - 2, by - 2, 4, bh + 4);
           }
         } else {
