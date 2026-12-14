@@ -2371,13 +2371,35 @@
         state.cannonFlight.t += dt;
         if (state.cannonFlight.t >= state.cannonFlight.dur) {
           state.cannonFlight.active = false;
+          const wasCrit = Boolean(state.cannonFlight.isCrit);
           state.flags.enemyPirateBurning = true;
-          state.screenShake = 12;
+          state.screenShake = wasCrit ? 15 : 12;
           Sound.boom();
           state.explosions.push({ x: state.cannonFlight.endX, y: state.cannonFlight.endY, t: 0, maxT: 0.75 });
+          if (wasCrit) {
+            state.credits += 20;
+            for (let i = 0; i < 14; i++) {
+              state.cannonVfx.push({
+                kind: 'spark',
+                x: state.cannonFlight.endX + (Math.random() - 0.5) * 18,
+                y: state.cannonFlight.endY + (Math.random() - 0.5) * 14,
+                vx: (Math.random() - 0.5) * 190,
+                vy: -75 - Math.random() * 110,
+                t: 0, maxT: 0.55 + Math.random() * 0.35, sz: 3.5
+              });
+            }
+            Sound.critLoot();
+            showLootToast('shell', '🎯 精准直击轮机舱！战利品 +🪙20');
+          }
+          saveGameProgress();
           setTimeout(() => {
             startDialogue([
-              { speaker: '小汐', bust: 0, text: '正中黑烟团敌舰【蒸汽轮机舱】！敌船起火冒黑烟了——趁甲板上的海盗全在救火，快顺舱口铁梯下底舱救37号！' }
+              {
+                speaker: '小汐', bust: 0,
+                text: wasCrit
+                  ? '完美锁定直击【蒸汽轮机舱】！敌舰炸出大片火星并爆出 🪙20 战利品——趁海盗全在救火，快顺舱口铁梯下底舱救37号！'
+                  : '正中黑烟团敌舰【蒸汽轮机舱】！敌船起火冒黑烟了——趁甲板上的海盗全在救火，快顺舱口铁梯下底舱救37号！'
+              }
             ]);
           }, 520);
         }
@@ -2454,6 +2476,7 @@
             p._splashed = false;
             playTransitionCurtain('纵身跃入暴风夜海 · 潜入水下珊瑚峡谷 (深度 0m → 48m)', 750, () => {
               jumpToChapter('seg1_dive');
+              saveGameProgress();
               startDialogue([
                 { speaker: '实验品37号', bust: 3, text: '（水面两艘研究所巡逻艇正在用船底探照灯扫射海面！往深处游，靠近海底发光的巨蚌珊瑚泉就能补充氧气！）' }
               ]);
@@ -2699,7 +2722,7 @@
       // Reach Deep Eastern Trench Trawl Net (x >= 2160) -> Trigger Animated Pixel CG-4!
       if (p.x >= 2160) {
         p.x = 2145;
-        openSingleCgView(3, () => jumpToChapter('seg2_skiff'));
+        openSingleCgView(3, () => { jumpToChapter('seg2_skiff'); saveGameProgress(); });
       }
 
       state.cameraX += (Math.max(0, Math.min(2400 - 960, p.x - 420)) - state.cameraX) * Math.min(1, dt * 7);
@@ -2928,15 +2951,22 @@
             ch.active = false;
             state.flags.pirateWarningActive = false;
             if (sk.fromMothership) {
-              consumeItemFromSlots(state.skiffCargoSlots, 'scrap', 1);
-              startDialogue([{ speaker: '小汐', bust: 1, text: '小艇航速只有7节被追上了！丢了1块废钢脱身，先回双人工作船！', onFinish: () => jumpToChapter('mothership') }]);
+              const lostScrap = consumeItemFromSlots(state.skiffCargoSlots, 'scrap', 1) || consumeFromPocketOrHold('scrap', 1);
+              renderBottomPocketBar();
+              startDialogue([{
+                speaker: '小汐', bust: 1,
+                text: lostScrap
+                  ? '小艇航速只有7节被追上了！丢了1块废钢脱身，先回双人工作船！'
+                  : '小艇航速只有7节被追上了！幸好船上没带废钢，趁浪涌脱身先回双人工作船！',
+                onFinish: () => { jumpToChapter('mothership'); saveGameProgress(); }
+              }]);
             } else {
               startDialogue([
                 { speaker: '独眼海盗炮长', bust: 8, text: '哈哈哈，7节的小铝盆还想跑赢老子15节的双烟囱铁甲炮艇？钩索锁船，把这丫头押进底舱！' },
                 {
                   speaker: '小汐', bust: 1,
                   text: '（船速差了一倍甩不掉……先冷静，看看他们底舱什么情况！）',
-                  onFinish: () => playTransitionCurtain('锈钩帮铁甲炮艇收紧抓钩，将小汐押入四面封闭的钢铁底舱……', 950, () => jumpToChapter('seg3_pirate'))
+                  onFinish: () => playTransitionCurtain('锈钩帮铁甲炮艇收紧抓钩，将小汐押入四面封闭的钢铁底舱……', 950, () => { jumpToChapter('seg3_pirate'); saveGameProgress(); })
                 }
               ]);
             }
@@ -3250,6 +3280,7 @@
               state.partner.y = 454;
               state.partner.mode = 'ground';
               Sound.loot();
+              saveGameProgress();
               openSingleCgView(5, () => {
                 startDialogue([
                   { speaker: '小汐', bust: 0, text: '脚镣撬开了！以后我就叫你【三七】——抄上重管钳，跟紧我爬铁梯回露天甲板夺船！' },
@@ -3407,6 +3438,8 @@
 
     function fireNavalCannonAtTarget() {
       if (!state.cannonAim.active) return;
+      const isCritLock = Math.abs(Math.sin(state.cannonAim.reticlePhase) * 82) <= 38
+        && Math.abs(Math.cos(state.cannonAim.reticlePhase * 1.3) * 14) <= 26;
       state.cannonAim.active = false;
       state.flags.carryingCannonShell = false;
       state.screenShake = 8.5;
@@ -3416,6 +3449,7 @@
       const sx = 415 - state.cameraX;
       const sy = PIRATE_DECK_Y - 46;
       state.cannonFlight.active = true;
+      state.cannonFlight.isCrit = isCritLock;
       state.cannonFlight.t = 0;
       state.cannonFlight.startX = sx;
       state.cannonFlight.startY = sy;
