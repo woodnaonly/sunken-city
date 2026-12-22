@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "name": "sunken-city-waterworld",
+  "world": {
+    "ppu": 16,
+    "tileSize": [16, 16],
+    "perspective": "0-deg-side-view",
+    "outline": {
+      "outdoorBackground": "none",
+      "structuresAndHulls": "none-with-crevice",
+      "charactersAndInteractiveProps": "selout-plus-runtime-1px-glow"
+    },
+    "filter": "nearest"
+  },
+  "palette": {
+    "master": "palettes/waterworld-master.gpl",
+    "shading": "manual"
+  },
+  "lighting": {
+    "outdoorPlanes": ["sky", "bg3_haze70", "bg2_haze45", "bg1_haze20", "play", "water_reflect", "fore"],
+    "rigidBackground": true
+  }
+}

@@ -1,0 +1,39 @@
+GIMP Palette
+Name: Waterworld Sunken City Master (32 Colors)
+Columns: 4
+# Sky & Atmospheric Haze (0-7)
+ 30  42  58	sky_zenith
+ 46  64  84	sky_mid
+ 70  92 112	sky_low
+106 126 142	sky_haze
+142 156 164	cloud_lit
+ 84 102 118	cloud_belly
+ 38  54  68	bg3_mist
+ 26  40  54	bg2_mist
+# Ocean & Bioluminescence (8-15)
+ 13  42  56	sea_deep
+ 18  64  78	sea_mid
+ 26  88  98	sea_far
+ 46 120 124	sea_crest
+138 196 202	sea_foam
+ 22 108 136	bio_dim
+ 56 189 248	bio_base
+186 230 253	bio_highlight
+# Scrap Steel & Concrete (16-23)
+ 34  44  54	steel_occlusion
+ 62  76  88	steel_shadow
+ 96 112 124	steel_base
+142 158 168	steel_highlight
+ 48  52  56	concrete_occlusion
+ 82  86  88	concrete_shadow
+118 122 122	concrete_base
+158 160 156	concrete_highlight
+# Rust, Brass & Warm Lamps (24-31)
+ 66  34  24	rust_occlusion
+112  58  36	rust_shadow
+156  84  48	rust_base
+196 118  68	rust_highlight
+138  90  36	brass_shadow
+217 164  65	brass_base
+251 191  36	lamp_warm
+254 243 199	lamp_core
