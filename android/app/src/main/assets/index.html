@@ -929,10 +929,10 @@ window.V5_RPG_ASSETS = {
         foam: 'rgba(186, 230, 253, 0.45)', landmark: 'cliff_wall'
       },
       shallows: {
-        name: '浅滩沉郊高架航道',
-        skyTop: '#1b3a56', skyBot: '#538bad',
-        farSea: '#256c8a', midSea: '#1c5b78', nearSea: '#13465f', subTop: 'rgba(22, 98, 126, 0.44)',
-        foam: 'rgba(224, 242, 254, 0.58)', landmark: 'sunken_viaduct'
+        name: '浅滩晴航安全海域',
+        skyTop: '#2379bf', skyBot: '#e8f5f3',
+        farSea: '#4bb8c4', midSea: '#217f96', nearSea: '#0f4a63', subTop: 'rgba(22, 98, 126, 0.44)',
+        foam: 'rgba(245, 254, 253, 0.62)', landmark: 'safe_buoys'
       },
       floating_farm: {
         name: '白沙浮耕礁养殖带',
@@ -5232,354 +5232,708 @@ window.V5_RPG_ASSETS = {
       ctx.restore();
     }
 
-    function drawRegionalBackdropAndSea(scrollX, themeKey) {
-      const th = REGION_THEMES[themeKey] || REGION_THEMES.shallows;
-      const w = WEATHERS[state.weatherIdx];
-      const horizonY = Math.round(330 - state.cameraY);
-      const isNightSky = Boolean(w.bioGlow) || state.clockMinutes >= 1170 || state.clockMinutes < 330;
-
-      // Plan A (pixelcore skyGradient): stepped pixel sky bands with 2px ordered dither seams (zero smooth gradient)
-      const skyH = Math.max(20, horizonY + 4);
-      const skyBands = 6;
-      const parseHex = (h) => {
+    // --- PLAN A / CELESTAY-GRADE LINELESS OUTDOOR OCEAN BACKDROP & MIRROR REFLECTION ENGINE ---
+    const _WW_BG = (() => {
+      const W = 960, H = 540, BASE_HY = 330;
+      const BAYER4 = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+      const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return s - Math.floor(s); };
+      const wrap = (v, m) => ((v % m) + m) % m;
+      const hexToRgb = (h) => {
         const s = String(h || '#334155').replace('#', '');
         const n = parseInt(s.length === 3 ? s.split('').map(c => c + c).join('') : s, 16) || 0x334155;
         return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
       };
-      const mixRgb = (a, b, t) => `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)},${Math.round(a[1] + (b[1] - a[1]) * t)},${Math.round(a[2] + (b[2] - a[2]) * t)})`;
-      const cTop = parseHex(th.skyTop), cBot = parseHex(th.skyBot);
-      const bandH = Math.ceil(skyH / skyBands);
-      for (let bi = 0; bi < skyBands; bi++) {
-        const by = bi * bandH;
-        const bh = Math.min(bandH + 1, skyH - by);
-        if (bh <= 0) break;
-        const t0 = bi / (skyBands - 1);
-        ctx.fillStyle = mixRgb(cTop, cBot, t0);
-        ctx.fillRect(0, by, 960, bh);
-        // 2px ordered pixel dither seam between bands
-        if (bi < skyBands - 1 && by + bh - 2 >= 0) {
-          ctx.fillStyle = mixRgb(cTop, cBot, (bi + 1) / (skyBands - 1));
-          const sy = by + bh - 2;
-          for (let dx = 0; dx < 960; dx += 4) {
-            ctx.fillRect(dx, sy, 2, 1);
-            ctx.fillRect(dx + 2, sy + 1, 2, 1);
+      const mix = (a, b, t) => [
+        Math.round(a[0] + (b[0] - a[0]) * t),
+        Math.round(a[1] + (b[1] - a[1]) * t),
+        Math.round(a[2] + (b[2] - a[2]) * t)
+      ];
+      const rgbStr = (c, a) => (a === undefined ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`);
+
+      const reflSky = document.createElement('canvas');
+      reflSky.width = W; reflSky.height = H;
+      const reflCtx = reflSky.getContext('2d');
+      reflCtx.imageSmoothingEnabled = false;
+
+      function createCumulusTower(seed, cw, ch, blobs, flatBase) {
+        const scale = 2;
+        const gw = Math.ceil(cw / scale), gh = Math.ceil(ch / scale);
+        const dens = new Float32Array(gw * gh);
+        const shade = new Float32Array(gw * gh);
+        for (let y = 0; y < gh; y++) {
+          const py = y * scale + 1;
+          for (let x = 0; x < gw; x++) {
+            const px = x * scale + 1;
+            let maxD = 0, bestL = 0;
+            for (let bi = 0; bi < blobs.length; bi++) {
+              const bl = blobs[bi];
+              const dx = (px - bl[0]) / bl[2], dy = (py - bl[1]) / bl[3];
+              const d2 = dx * dx + dy * dy;
+              if (d2 >= 1.25) continue;
+              const edge = Math.sin(px * 0.08 + seed) * 0.06 + Math.cos(py * 0.11 - seed * 0.7) * 0.05;
+              const d = Math.max(0, 1 - Math.sqrt(d2) + edge);
+              if (d > maxD) {
+                maxD = d;
+                bestL = 0.56 - dy * 0.62 - dx * 0.14;
+              }
+            }
+            if (flatBase && maxD > 0) {
+              const bf = (py - ch * 0.76) / (ch * 0.24);
+              if (bf > 0) maxD *= Math.max(0, 1 - bf * 0.9);
+            }
+            const idx = y * gw + x;
+            dens[idx] = maxD;
+            shade[idx] = Math.max(0, Math.min(1, bestL));
           }
         }
+        return { cw, ch, gw, gh, scale, dens, shade, seed, canvas: null, key: '' };
       }
 
-      // Lineless distant pixel cloud banks (pixelcore cloudBank: 4 non-repeating asymmetric stratus/cumulus silhouettes, rigid slow parallax)
-      if (horizonY > 90) {
-        const period = 1080;
-        const clOff = -Math.floor((((scrollX * 0.045) + state.time * 1.9) % period + period) % period);
-        const clLit = mixRgb(cBot, [242, 246, 248], w.rain > 0 ? 0.14 : 0.36);
-        const clBody = mixRgb(cBot, cTop, 0.22);
-        const clMid = mixRgb(cBot, cTop, 0.38);
-        const clBelly = mixRgb(cBot, cTop, 0.54);
-        const drawCloudBank = (ox, oy, lobes, wispRight) => {
-          // 1. Soft flat-bottomed underside belly
-          let minX = 9999, maxX = -9999;
-          for (let i = 0; i < lobes.length; i++) {
-            const lb = lobes[i];
-            if (lb[0] < minX) minX = lb[0];
-            if (lb[0] + lb[2] > maxX) maxX = lb[0] + lb[2];
+      function renderCumulus(cl, pal, isStorm) {
+        const key = `${pal.cloudLit}|${pal.cloudMid}|${pal.cloudDark}|${pal.haze}|${isStorm}`;
+        if (cl.canvas && cl.key === key) return cl.canvas;
+        if (!cl.canvas) {
+          cl.canvas = document.createElement('canvas');
+          cl.canvas.width = cl.cw; cl.canvas.height = cl.ch;
+        }
+        const g = cl.canvas.getContext('2d');
+        g.clearRect(0, 0, cl.cw, cl.ch);
+        const cDeep = isStorm ? mix(pal.cloudDark, [20, 28, 40], 0.35) : pal.cloudDark;
+        const cShd1 = mix(cDeep, pal.cloudMid, 0.45);
+        const cMid  = isStorm ? mix(pal.cloudMid, [52, 66, 82], 0.25) : pal.cloudMid;
+        const cWarm = mix(cMid, pal.cloudLit, 0.58);
+        const cLit  = isStorm ? mix(pal.cloudLit, pal.cloudMid, 0.28) : pal.cloudLit;
+        const tones = [cDeep, cShd1, cMid, cWarm, cLit];
+        for (let y = 0; y < cl.gh; y++) {
+          const hFrac = y / cl.gh;
+          const baseFade = hFrac > 0.72 ? (hFrac - 0.72) / 0.28 : 0;
+          for (let x = 0; x < cl.gw; x++) {
+            const idx = y * cl.gw + x;
+            const d = cl.dens[idx];
+            if (d <= 0.03) continue;
+            const b = BAYER4[y % 4][x % 4] / 16;
+            if (d < 0.12 && b > d * 7.8) continue;
+            let lv = cl.shade[idx];
+            if (hFrac > 0.68) lv -= (hFrac - 0.68) * 0.65;
+            if (d < 0.24 && y < cl.gh * 0.55) lv += 0.22;
+            const fi = Math.max(0, Math.min(4, Math.round(lv * 3.8 + (b - 0.5) * 0.35)));
+            let col = tones[fi];
+            if (baseFade > 0) col = mix(col, pal.haze, baseFade * 0.62);
+            g.fillStyle = rgbStr(col);
+            g.fillRect(x * cl.scale, y * cl.scale, cl.scale, cl.scale);
           }
-          ctx.fillStyle = clBelly;
-          ctx.fillRect(ox + minX + 6, oy + 4, (maxX - minX) - 12, 4);
-          ctx.fillStyle = clMid;
-          ctx.fillRect(ox + minX, oy, (maxX - minX), 5);
-          if (wispRight) {
-            ctx.fillRect(ox + maxX + 4, oy + 2, 18, 2);
-            ctx.fillRect(ox + maxX + 26, oy + 2, 8, 2);
-          } else {
-            ctx.fillRect(ox + minX - 22, oy + 2, 16, 2);
-            ctx.fillRect(ox + minX - 34, oy + 2, 8, 2);
+        }
+        cl.key = key;
+        return cl.canvas;
+      }
+
+      const CLOUD_TOWER_PERIOD = 2640;
+      const CLOUD_TOWERS = [
+        { x: -40,  yOff: 4, sp: createCumulusTower(101, 460, 224, [[88,186,92,48],[162,148,86,74],[232,110,94,104],[308,144,82,78],[376,184,78,44],[130,174,64,52],[268,162,74,58],[198,128,58,64]], false) },
+        { x: 740,  yOff: 6, sp: createCumulusTower(203, 520, 248, [[96,204,96,50],[174,162,92,86],[258,108,106,118],[346,154,96,90],[428,196,86,52],[156,192,70,56],[304,180,82,66],[224,136,64,70]], false) },
+        { x: 1580, yOff: 4, sp: createCumulusTower(307, 420, 198, [[84,164,86,44],[158,124,88,78],[236,104,88,92],[306,142,84,62],[356,174,62,36],[196,150,70,52]], false) },
+        { x: 2140, yOff: 6, sp: createCumulusTower(409, 440, 214, [[92,178,94,46],[172,134,88,80],[256,116,94,96],[344,158,82,60],[392,188,52,32]], false) },
+      ];
+      const HIGH_CLOUD_PERIOD = 2160;
+      const HIGH_CLOUDS = [
+        { x: 120,  y: 48, sp: createCumulusTower(511, 210, 44, [[46,26,44,12],[102,22,56,16],[158,28,44,11]], true) },
+        { x: 640,  y: 34, sp: createCumulusTower(521, 180, 38, [[42,22,40,10],[96,18,52,14],[144,24,36,9]], true) },
+        { x: 1220, y: 56, sp: createCumulusTower(531, 240, 48, [[54,28,50,14],[120,22,64,18],[184,30,48,12]], true) },
+        { x: 1760, y: 38, sp: createCumulusTower(541, 190, 40, [[44,24,42,11],[100,20,54,15],[152,26,38,10]], true) },
+      ];
+
+      // 3 Core Sea-Zone Palettes (Safe Shallows / Dangerous Storm / Sunken City)
+      const ZONE_META = {
+        safe: {
+          waveAmp: 1.9, waveSpeed: 1.4, fogStrength: 0.30, reflStrength: 0.62,
+          pal: {
+            dawn:  { skyTop: '#3e628e', skyMid: '#869bb8', skyBot: '#f5ccb0', haze: '#f2d3bd', cloudLit: '#fff4e3', cloudMid: '#e6beb0', cloudDark: '#8a89a6', seaTop: '#5ca9b5', seaMid: '#2a6f82', seaBot: '#123d52', foam: '#eef9f7', farSil: '#6a94a8', midSil: '#467385', sun: '#ffe8ba' },
+            day:   { skyTop: '#2379bf', skyMid: '#70bae3', skyBot: '#e8f5f3', haze: '#dcf1ef', cloudLit: '#ffffff', cloudMid: '#dcebf2', cloudDark: '#8fb4c9', seaTop: '#4bb8c4', seaMid: '#217f96', seaBot: '#0f4a63', foam: '#f5fefd', farSil: '#6d9fb3', midSil: '#3e7287', sun: '#fff8de' },
+            dusk:  { skyTop: '#4b3f72', skyMid: '#b56e7a', skyBot: '#f7ba82', haze: '#efb48a', cloudLit: '#ffe2be', cloudMid: '#c9948f', cloudDark: '#5b5678', seaTop: '#49738c', seaMid: '#21455e', seaBot: '#0e2438', foam: '#fce4c7', farSil: '#6b657e', midSil: '#3c4559', sun: '#ffd89c' },
+            night: { skyTop: '#071429', skyMid: '#122b4d', skyBot: '#294875', haze: '#234069', cloudLit: '#d8e8f7', cloudMid: '#6b8eb5', cloudDark: '#213a5e', seaTop: '#193d61', seaMid: '#0b243d', seaBot: '#051221', foam: '#a8d3ed', farSil: '#1e3657', midSil: '#12243b', sun: '#f2f7ff' },
           }
-          // 2. Stepped asymmetric pixel lobes (no harsh borders)
-          for (let i = 0; i < lobes.length; i++) {
-            const [lx, ly, lw, lh] = lobes[i];
-            ctx.fillStyle = clBody;
-            ctx.fillRect(ox + lx, oy - lh + ly, lw, lh + 2);
-            if (lw >= 16 && lh >= 6) {
-              ctx.fillRect(ox + lx + 4, oy - lh - 2 + ly, lw - 8, 3);
-            }
-            // Sunlit top crown highlight (2px)
-            ctx.fillStyle = clLit;
-            if (lw >= 16 && lh >= 6) {
-              ctx.fillRect(ox + lx + 6, oy - lh - 2 + ly, Math.max(6, lw - 14), 2);
+        },
+        danger: {
+          waveAmp: 4.5, waveSpeed: 2.6, fogStrength: 0.48, reflStrength: 0.42,
+          pal: {
+            dawn:  { skyTop: '#222d40', skyMid: '#445269', skyBot: '#868594', haze: '#7e8494', cloudLit: '#b6bcc9', cloudMid: '#636d82', cloudDark: '#2f384a', seaTop: '#3e5a6e', seaMid: '#1f374a', seaBot: '#0c1b26', foam: '#d2e4ea', farSil: '#4b5a6e', midSil: '#2e3c4d', sun: '#eccbb0' },
+            day:   { skyTop: '#243447', skyMid: '#455970', skyBot: '#8194a3', haze: '#7b8fa0', cloudLit: '#b9cad9', cloudMid: '#5f7487', cloudDark: '#304052', seaTop: '#34586c', seaMid: '#1a384a', seaBot: '#0a1b26', foam: '#dcf0f5', farSil: '#4c5f73', midSil: '#2e4152', sun: '#e8f3f7' },
+            dusk:  { skyTop: '#1a2133', skyMid: '#3f445c', skyBot: '#8c6e75', haze: '#7a6973', cloudLit: '#bd9c9f', cloudMid: '#5c536b', cloudDark: '#27293b', seaTop: '#2d4257', seaMid: '#162738', seaBot: '#08121c', foam: '#d5cddb', farSil: '#434357', midSil: '#262b3b', sun: '#f5be95' },
+            night: { skyTop: '#060c17', skyMid: '#111c30', skyBot: '#243452', haze: '#1d2b45', cloudLit: '#5b7296', cloudMid: '#24334d', cloudDark: '#0e1626', seaTop: '#142638', seaMid: '#091521', seaBot: '#040910', foam: '#8cb0cc', farSil: '#192538', midSil: '#0e1724', sun: '#dce9fa' },
+          }
+        },
+        sunken: {
+          waveAmp: 1.0, waveSpeed: 0.85, fogStrength: 0.62, reflStrength: 0.78,
+          pal: {
+            dawn:  { skyTop: '#527382', skyMid: '#8faab0', skyBot: '#e0d6c5', haze: '#d3d9d1', cloudLit: '#f7f1e3', cloudMid: '#bbc7c5', cloudDark: '#7a9196', seaTop: '#76a49e', seaMid: '#437373', seaBot: '#22474d', foam: '#e6f2ed', farSil: '#869ea1', midSil: '#506769', sun: '#fff0cf' },
+            day:   { skyTop: '#5e8c9e', skyMid: '#9bbec7', skyBot: '#d9e8e3', haze: '#cde0dc', cloudLit: '#f8fdfb', cloudMid: '#bad0d4', cloudDark: '#7c9ba6', seaTop: '#74ada6', seaMid: '#437975', seaBot: '#234f4f', foam: '#ecf7f4', farSil: '#86a3aa', midSil: '#4d686b', sun: '#f7fffa' },
+            dusk:  { skyTop: '#33485c', skyMid: '#727f8c', skyBot: '#d9b091', haze: '#c7aa96', cloudLit: '#f2d0b1', cloudMid: '#a09396', cloudDark: '#525a69', seaTop: '#597a7d', seaMid: '#315259', seaBot: '#183038', foam: '#ebd8ca', farSil: '#6f7982', midSil: '#404b54', sun: '#ffd8a8' },
+            night: { skyTop: '#0b1826', skyMid: '#1c3447', skyBot: '#385869', haze: '#2d4959', cloudLit: '#a7c5d4', cloudMid: '#486675', cloudDark: '#1b2f3b', seaTop: '#214752', seaMid: '#112c34', seaBot: '#07171c', foam: '#96c5cc', farSil: '#26404d', midSil: '#14262e', sun: '#e3f4f7' },
+          }
+        }
+      };
+
+      const SAFE_PERIOD = 2400;
+      const SAFE_ITEMS = [
+        { x: 340,  kind: 'buoy_truss' },
+        { x: 1020, kind: 'shoal_long' },
+        { x: 1640, kind: 'buoy_solar' },
+        { x: 2140, kind: 'shoal_small' },
+      ];
+      const DANGER_PERIOD = 2640;
+      const DANGER_ITEMS = [
+        { x: 260,  kind: 'rig_lattice' },
+        { x: 820,  kind: 'mine_field' },
+        { x: 1380, kind: 'rig_collapsed' },
+        { x: 1960, kind: 'buoy_hazard' },
+      ];
+      const CITY_FAR_PERIOD = 2680;
+      const CITY_FAR_ITEMS = [
+        { x: 130,  kind: 'tower_lean_r', w: 64, h: 166, seed: 1 },
+        { x: 430,  kind: 'bridge_twin',  w: 396, h: 186, seed: 2 },
+        { x: 980,  kind: 'tower_stepped',w: 78, h: 134, seed: 3 },
+        { x: 1210, kind: 'tower_tall',   w: 54, h: 192, seed: 4 },
+        { x: 1520, kind: 'bridge_single',w: 256, h: 158, seed: 5 },
+        { x: 1940, kind: 'tower_lean_l', w: 70, h: 148, seed: 6 },
+        { x: 2240, kind: 'tower_broad',  w: 96, h: 104, seed: 7 },
+      ];
+      const CITY_MID_PERIOD = 2480;
+      const CITY_MID_ITEMS = [
+        { x: 110,  kind: 'ruin_apt',     w: 102, h: 86, seed: 11 },
+        { x: 440,  kind: 'rebar_cluster',w: 58,  h: 34, seed: 12 },
+        { x: 760,  kind: 'overpass_gap', w: 240, h: 58, seed: 13 },
+        { x: 1290, kind: 'ruin_office',  w: 78,  h: 104, seed: 14 },
+        { x: 1610, kind: 'rebar_slab',   w: 64,  h: 30, seed: 15 },
+        { x: 1890, kind: 'ruin_wide',    w: 128, h: 54, seed: 16 },
+        { x: 2220, kind: 'overpass_end', w: 148, h: 52, seed: 17 },
+      ];
+      const STARS = Array.from({ length: 84 }, (_, i) => ({
+        x: Math.floor(hash(i + 1) * W),
+        y: Math.floor(hash(i + 91) * 250),
+        size: i % 10 === 0 ? 2 : 1,
+        cross: i % 24 === 0,
+        phase: hash(i + 19) * Math.PI * 2,
+        speed: 0.9 + hash(i + 37) * 1.9,
+        tint: i % 5 === 0 ? '#a5f3fc' : i % 7 === 0 ? '#fde68a' : '#f8fafc',
+      }));
+      const BIO_TRAILS = Array.from({ length: 38 }, (_, i) => ({
+        x: hash(i + 1201) * 1400,
+        depth: 0.06 + hash(i + 1266) * 0.9,
+        phase: hash(i + 1311) * Math.PI * 2,
+        w: 12 + Math.floor(hash(i + 1399) * 24),
+      }));
+      const FG_GULLS = Array.from({ length: 4 }, (_, i) => ({
+        x: hash(i + 81) * 1600,
+        y: 44 + hash(i + 99) * 130,
+        spd: 22 + hash(i + 123) * 18,
+        phase: hash(i + 155) * Math.PI * 2,
+        big: i === 0,
+      }));
+      const FG_FISH = [
+        { phase: 0.0, period: 6.4, baseX: 210, dir: 1 },
+        { phase: 2.9, period: 7.6, baseX: 740, dir: -1 },
+      ];
+
+      function mapZone(themeKey) {
+        if (themeKey === 'sunken_abyss') return 'sunken';
+        if (themeKey === 'cliff_storm' || themeKey === 'battle_oil' || themeKey === 'oil_derrick') return 'danger';
+        return 'safe';
+      }
+      function getTod() {
+        const w = WEATHERS[state.weatherIdx];
+        if (w.bioGlow) return 'night';
+        const hr = (state.clockMinutes % 1440) / 60;
+        if (hr >= 20.0 || hr < 5.0) return 'night';
+        if (hr < 7.2) return 'dawn';
+        if (hr >= 17.2) return 'dusk';
+        return 'day';
+      }
+
+      return {
+        W, H, BASE_HY, hash, wrap, hexToRgb, mix, rgbStr,
+        reflSky, reflCtx, renderCumulus, CLOUD_TOWER_PERIOD, CLOUD_TOWERS,
+        HIGH_CLOUD_PERIOD, HIGH_CLOUDS, ZONE_META,
+        SAFE_PERIOD, SAFE_ITEMS, DANGER_PERIOD, DANGER_ITEMS,
+        CITY_FAR_PERIOD, CITY_FAR_ITEMS, CITY_MID_PERIOD, CITY_MID_ITEMS,
+        STARS, BIO_TRAILS, FG_GULLS, FG_FISH, mapZone, getTod
+      };
+    })();
+
+    function drawRegionalBackdropAndSea(scrollX, themeKey) {
+      const B = _WW_BG;
+      const th = REGION_THEMES[themeKey] || REGION_THEMES.shallows;
+      const w = WEATHERS[state.weatherIdx];
+      const zone = B.mapZone(themeKey);
+      const tod = B.getTod();
+      const isRain = w.rain > 0;
+      const isMist = Boolean(w.mist);
+      const isBio = Boolean(w.bioGlow);
+      const meta = B.ZONE_META[zone];
+      const rawPal = meta.pal[tod];
+      const pal = {};
+      for (const k in rawPal) pal[k] = B.hexToRgb(rawPal[k]);
+      const horizonY = Math.round(330 - state.cameraY);
+      const t = state.time;
+
+      const drawSafeFar = (g, hy) => {
+        const off = B.wrap(scrollX * 0.16, B.SAFE_PERIOD);
+        const base = B.mix(pal.farSil, pal.haze, 0.34);
+        const lit = B.mix(pal.farSil, pal.haze, 0.65);
+        for (let i = 0; i < B.SAFE_ITEMS.length; i++) {
+          const it = B.SAFE_ITEMS[i];
+          for (const sh of [-B.SAFE_PERIOD, 0, B.SAFE_PERIOD]) {
+            const x = Math.round(it.x - off + sh);
+            if (x < -120 || x > B.W + 120) continue;
+            const bob = Math.round(Math.sin(t * 1.6 + it.x * 0.05) * 1.4);
+            if (it.kind === 'buoy_truss' || it.kind === 'buoy_solar') {
+              g.fillStyle = B.rgbStr(base);
+              g.fillRect(x, hy - 8 + bob, 22, 8);
+              g.fillRect(x + 5, hy - 28 + bob, 3, 20);
+              g.fillRect(x + 14, hy - 28 + bob, 3, 20);
+              g.fillRect(x + 5, hy - 18 + bob, 12, 2);
+              g.fillRect(x + 7, hy - 32 + bob, 8, 5);
+              g.fillRect(x + 10, hy - 42 + bob, 2, 10);
+              g.fillStyle = B.rgbStr(lit);
+              g.fillRect(x + 5, hy - 28 + bob, 1, 20);
+              if (Math.sin(t * 3.0 + it.x) > 0.15) {
+                g.fillStyle = tod === 'night' ? '#38bdf8' : '#fef08a';
+                g.fillRect(x + 9, hy - 44 + bob, 4, 3);
+              }
             } else {
-              ctx.fillRect(ox + lx + 2, oy - lh + ly, Math.max(4, lw - 6), 2);
+              const sw = it.kind === 'shoal_long' ? 98 : 60;
+              g.fillStyle = B.rgbStr(B.mix(base, pal.haze, 0.32));
+              g.fillRect(x, hy - 6, sw, 6);
+              g.fillRect(x + 14, hy - 12, sw - 30, 6);
+              g.fillRect(x + 28, hy - 16, Math.max(12, sw - 60), 4);
             }
           }
-        };
-        const yLow = Math.round(horizonY * 0.44);
-        const yMid = Math.round(horizonY * 0.31);
-        const yHigh = Math.round(horizonY * 0.19);
-        for (let bx = clOff - period; bx < 960 + period; bx += period) {
-          // Formation A: wide sweeping ocean cumulus-stratus
-          drawCloudBank(bx + 42, yLow, [
-            [0, 0, 38, 6], [24, 0, 52, 14], [64, 0, 66, 20], [116, 0, 46, 12], [150, 0, 34, 6]
-          ], true);
-          // Formation B: high wispy cirrus shelf
-          drawCloudBank(bx + 328, yHigh, [
-            [0, 0, 28, 4], [20, 0, 48, 8], [58, 0, 36, 5], [88, 0, 22, 3]
-          ], false);
-          // Formation C: compact twin-peak trade-wind cumulus
-          drawCloudBank(bx + 576, yMid, [
-            [0, 0, 32, 6], [22, 0, 44, 15], [56, 0, 32, 10], [78, 0, 48, 17], [118, 0, 30, 7]
-          ], true);
-          // Formation D: long low sea-haze stratus bank
-          drawCloudBank(bx + 834, yLow + 10, [
-            [0, 0, 44, 5], [34, 0, 62, 10], [84, 0, 42, 7], [118, 0, 50, 12], [158, 0, 36, 5]
-          ], false);
         }
-      }
+      };
 
-      // Rigid slanted atmospheric light shafts (pixelcore env.shafts.bars) during clear/misty skies
-      if (horizonY > 100 && w.rain === 0) {
-        const shOff = -Math.floor((scrollX * 0.08) % 480);
-        ctx.save();
-        for (let si = 0; si < 3; si++) {
-          const sx0 = ((shOff + si * 290 + 110) % 1100 + 1100) % 1100 - 120;
-          const sw = 26 + (si % 2) * 14;
-          ctx.fillStyle = isNightSky ? 'rgba(147, 197, 253, 0.035)' : 'rgba(254, 243, 199, 0.048)';
-          ctx.beginPath();
-          ctx.moveTo(sx0, 0);
-          ctx.lineTo(sx0 + sw, 0);
-          ctx.lineTo(sx0 - 74 + sw * 1.45, horizonY);
-          ctx.lineTo(sx0 - 74, horizonY);
-          ctx.closePath();
-          ctx.fill();
+      const drawDangerFar = (g, hy) => {
+        if (themeKey === 'cliff_storm') {
+          g.fillStyle = B.rgbStr(B.mix(pal.farSil, [15, 23, 35], 0.45));
+          g.beginPath();
+          g.moveTo(460, hy); g.lineTo(590, hy - 135); g.lineTo(725, hy - 165); g.lineTo(880, hy - 95); g.lineTo(960, hy);
+          g.fill();
         }
-        ctx.restore();
-      }
-
-      // Twinkling pixel starfield during Night Bio-Glow or late-night hours (19:30..05:30)
-      if (isNightSky && horizonY > 60 && w.rain === 0) {
-        for (let si = 0; si < 34; si++) {
-          const sx = (si * 97 + 23) % 952;
-          const sy = 14 + ((si * 43) % Math.max(40, horizonY - 58));
-          const tw = 0.25 + 0.72 * Math.abs(Math.sin(state.time * (1.2 + (si % 4) * 0.4) + si * 1.9));
-          ctx.fillStyle = si % 5 === 0
-            ? `rgba(125, 211, 252, ${tw.toFixed(2)})`
-            : `rgba(254, 249, 195, ${tw.toFixed(2)})`;
-          ctx.fillRect(sx, sy, si % 7 === 0 ? 2 : 1, si % 7 === 0 ? 2 : 1);
-        }
-      }
-      // Subtle distant storm sheet-lightning pulse
-      if (w.rain > 0) {
-        const lCycle = state.time % 6.4;
-        if (lCycle > 6.12 && lCycle < 6.26) {
-          ctx.fillStyle = 'rgba(224, 242, 254, 0.16)';
-          ctx.fillRect(0, 0, 960, Math.max(0, horizonY + 4));
-        }
-      }
-
-      if (horizonY > -30) {
-        if (th.landmark === 'sunken_viaduct') {
-          if (IMAGES.parallaxRuins) {
-            const pw = 480, ph = 163;
-            const off = -Math.floor((scrollX * 0.16) % pw);
-            ctx.globalAlpha = 0.72;
-            for (let x = off - pw; x < 960 + pw; x += pw) ctx.drawImage(IMAGES.parallaxRuins, x, horizonY - ph + 4, pw, ph);
-            ctx.globalAlpha = 1;
-          }
-          ctx.fillStyle = '#244156';
-          for (let bx = -Math.floor((scrollX * 0.26) % 340); bx < 1020; bx += 340) {
-            ctx.fillRect(bx, horizonY - 46, 175, 10);
-            ctx.fillRect(bx + 18, horizonY - 36, 16, 38);
-            ctx.fillRect(bx + 130, horizonY - 36, 16, 38);
-          }
-        } else if (th.landmark === 'harbor_cranes') {
-          if (IMAGES.parallaxAtoll) {
-            const pw = 480, ph = 172;
-            const off = -Math.floor((scrollX * 0.25) % pw);
-            ctx.globalAlpha = 0.9;
-            for (let x = off - pw; x < 960 + pw; x += pw) ctx.drawImage(IMAGES.parallaxAtoll, x, horizonY - ph + 4, pw, ph);
-            ctx.globalAlpha = 1;
-          }
-          const cOff = -Math.floor((scrollX * 0.14) % 520);
-          for (let cx = cOff; cx < 1050; cx += 520) {
-            ctx.fillStyle = '#2d3b49';
-            ctx.fillRect(cx + 70, horizonY - 118, 12, 118);
-            ctx.beginPath();
-            ctx.moveTo(cx + 76, horizonY - 112); ctx.lineTo(cx + 158, horizonY - 152);
-            ctx.lineTo(cx + 162, horizonY - 146); ctx.lineTo(cx + 76, horizonY - 102);
-            ctx.fill();
-            ctx.fillStyle = 'rgba(251, 191, 36, 0.72)';
-            ctx.fillRect(cx + 52, horizonY - 34, 4, 4);
-            ctx.fillRect(cx + 88, horizonY - 48, 4, 4);
-          }
-        } else if (th.landmark === 'oil_rigs') {
-          const rOff = -Math.floor((scrollX * 0.18) % 460);
-          for (let rx = rOff; rx < 1040; rx += 460) {
-            ctx.fillStyle = '#2b2429';
-            ctx.fillRect(rx + 80, horizonY - 64, 88, 12);
-            ctx.fillRect(rx + 95, horizonY - 52, 10, 52);
-            ctx.fillRect(rx + 148, horizonY - 52, 10, 52);
-            ctx.beginPath();
-            ctx.moveTo(rx + 108, horizonY - 64); ctx.lineTo(rx + 124, horizonY - 126); ctx.lineTo(rx + 140, horizonY - 64);
-            ctx.fill();
-          }
-        } else if (th.landmark === 'cliff_wall') {
-          ctx.fillStyle = '#131f2d';
-          ctx.beginPath();
-          ctx.moveTo(460, horizonY); ctx.lineTo(590, horizonY - 135); ctx.lineTo(725, horizonY - 165); ctx.lineTo(880, horizonY - 95); ctx.lineTo(960, horizonY);
-          ctx.fill();
-        } else if (th.landmark === 'cathedral_spires') {
-          // Submerged old-world gothic cathedral spires & rusted radio towers emerging from the abyssal horizon
-          const sOff = -Math.floor((scrollX * 0.16) % 440);
-          for (let sx = sOff; sx < 1040; sx += 440) {
-            ctx.fillStyle = '#152742';
-            // Main sunken tower body
-            ctx.fillRect(sx + 68, horizonY - 76, 46, 76);
-            ctx.beginPath();
-            ctx.moveTo(sx + 64, horizonY - 76); ctx.lineTo(sx + 91, horizonY - 148); ctx.lineTo(sx + 118, horizonY - 76);
-            ctx.fill();
-            // Secondary broken spire & lattice radio mast
-            ctx.fillRect(sx + 132, horizonY - 54, 28, 54);
-            ctx.beginPath();
-            ctx.moveTo(sx + 130, horizonY - 54); ctx.lineTo(sx + 146, horizonY - 102); ctx.lineTo(sx + 162, horizonY - 54);
-            ctx.fill();
-            ctx.fillRect(sx + 260, horizonY - 118, 4, 118);
-            ctx.fillRect(sx + 248, horizonY - 92, 28, 3);
-            ctx.fillRect(sx + 252, horizonY - 68, 20, 3);
-            // Faint bioluminescent cyan abyssal beacon pulse
-            const pulse = 0.4 + 0.55 * Math.sin(state.time * 2.4 + sx * 0.02);
-            ctx.fillStyle = `rgba(56, 189, 248, ${pulse.toFixed(2)})`;
-            ctx.fillRect(sx + 89, horizonY - 150, 4, 4);
-            ctx.fillRect(sx + 260, horizonY - 122, 4, 4);
-            // Glowing sunken stained-glass rose window slit
-            ctx.fillStyle = `rgba(125, 211, 252, ${(pulse * 0.6).toFixed(2)})`;
-            ctx.fillRect(sx + 86, horizonY - 52, 10, 14);
-          }
-        } else if (th.landmark === 'floating_farms') {
-          // Pure 0° floating plastic-pontoon aquaculture terraces + spinning white wind-vane turbines
-          const fOff = -Math.floor((scrollX * 0.17) % 380);
-          for (let fx = fOff; fx < 1020; fx += 380) {
-            // Plastic pontoon deck + steel greenhouse ribs
-            ctx.fillStyle = '#1e5563';
-            ctx.fillRect(fx + 36, horizonY - 14, 152, 14);
-            ctx.fillStyle = '#38bdf8';
-            ctx.fillRect(fx + 40, horizonY - 6, 144, 4);
-            ctx.fillStyle = '#2c6b78';
-            ctx.fillRect(fx + 48, horizonY - 38, 92, 24);
-            ctx.fillStyle = '#6ee7b7';
-            ctx.fillRect(fx + 54, horizonY - 24, 80, 7);
-            // Tall slender steel wind turbine mast + spinning blades
-            const tx = fx + 230, ty = horizonY - 108;
-            ctx.fillStyle = '#cbd5e1';
-            ctx.fillRect(tx - 2, ty, 4, 108);
-            const ang = state.time * 1.4 + fx * 0.01;
-            ctx.strokeStyle = '#f1f5f9';
-            ctx.lineWidth = 2;
-            for (let b = 0; b < 3; b++) {
-              const a = ang + (b * Math.PI * 2) / 3;
-              ctx.beginPath();
-              ctx.moveTo(tx, ty);
-              ctx.lineTo(tx + Math.cos(a) * 26, ty + Math.sin(a) * 26);
-              ctx.stroke();
+        const off = B.wrap(scrollX * 0.18, B.DANGER_PERIOD);
+        const base = B.mix(pal.farSil, pal.haze, 0.25);
+        const dark = B.mix(pal.farSil, [18, 26, 36], 0.32);
+        for (let i = 0; i < B.DANGER_ITEMS.length; i++) {
+          const it = B.DANGER_ITEMS[i];
+          for (const sh of [-B.DANGER_PERIOD, 0, B.DANGER_PERIOD]) {
+            const x = Math.round(it.x - off + sh);
+            if (x < -160 || x > B.W + 160) continue;
+            if (it.kind === 'rig_lattice' || it.kind === 'rig_collapsed') {
+              const tilt = it.kind === 'rig_lattice' ? 0.14 : -0.2;
+              g.fillStyle = B.rgbStr(base);
+              for (let ry = 0; ry < 58; ry += 2) {
+                const lx = Math.round(ry * tilt);
+                g.fillRect(x + lx, hy - ry, 6, 2);
+                g.fillRect(x + 46 + lx, hy - ry, 6, 2);
+                if (ry % 12 === 0) g.fillRect(x + lx, hy - ry, 52, 2);
+              }
+              const dx = Math.round(58 * tilt);
+              g.fillStyle = B.rgbStr(dark);
+              g.fillRect(x - 8 + dx, hy - 64, 72, 8);
+              g.fillStyle = B.rgbStr(base);
+              g.fillRect(x + 8 + dx, hy - 78, 20, 14);
+              for (let ty = 0; ty < 40; ty += 2) {
+                const hw = Math.max(2, Math.round(10 - ty * 0.2));
+                g.fillRect(x + 36 + dx - hw, hy - 64 - ty, hw * 2, 2);
+              }
+              if (Math.sin(t * 3.8 + it.x) > 0.1) {
+                g.fillStyle = '#fb7185';
+                g.fillRect(x + 34 + dx, hy - 106, 4, 4);
+              }
+            } else {
+              const bob = Math.round(Math.sin(t * 2.5 + it.x * 0.03) * 2.2);
+              g.fillStyle = B.rgbStr(dark);
+              g.fillRect(x, hy - 8 + bob, 14, 10);
+              g.fillRect(x + 6, hy - 12 + bob, 2, 4);
+              g.fillRect(x - 3, hy - 6 + bob, 3, 2);
+              g.fillRect(x + 14, hy - 6 + bob, 3, 2);
             }
           }
-        } else if (th.landmark === 'oil_derricks') {
-          // Leaning rusted 0° offshore oil derrick lattice towers + flickering gas-flare flames
-          const oOff = -Math.floor((scrollX * 0.16) % 420);
-          for (let ox = oOff; ox < 1040; ox += 420) {
-            ctx.fillStyle = '#241c1b';
-            ctx.fillRect(ox + 64, horizonY - 48, 118, 12);
-            ctx.fillRect(ox + 76, horizonY - 36, 12, 36);
-            ctx.fillRect(ox + 158, horizonY - 36, 12, 36);
-            // Tall lattice derrick tower
-            ctx.fillRect(ox + 98, horizonY - 144, 6, 96);
-            ctx.fillRect(ox + 132, horizonY - 144, 6, 96);
-            for (let ly = horizonY - 134; ly < horizonY - 52; ly += 18) {
-              ctx.fillRect(ox + 100, ly, 36, 3);
+        }
+      };
+
+      const drawSunkenFar = (g, hy) => {
+        const off = B.wrap(scrollX * 0.14, B.CITY_FAR_PERIOD);
+        const body = B.mix(pal.farSil, pal.haze, 0.34);
+        const lit = B.mix(pal.farSil, pal.haze, 0.62);
+        const winCol = B.mix(pal.haze, pal.skyTop, 0.26);
+        for (let i = 0; i < B.CITY_FAR_ITEMS.length; i++) {
+          const b = B.CITY_FAR_ITEMS[i];
+          for (const sh of [-B.CITY_FAR_PERIOD, 0, B.CITY_FAR_PERIOD]) {
+            const x = Math.round(b.x - off + sh);
+            if (x + b.w < -60 || x > B.W + 60) continue;
+            if (b.kind === 'bridge_twin' || b.kind === 'bridge_single') {
+              g.fillStyle = B.rgbStr(body);
+              g.fillRect(x + 28, hy - b.h, 14, b.h);
+              g.fillRect(x + 62, hy - b.h, 14, b.h);
+              g.fillRect(x + 28, hy - b.h + 22, 48, 8);
+              g.fillRect(x + 28, hy - b.h + 62, 48, 8);
+              g.fillStyle = B.rgbStr(lit, 0.7);
+              g.fillRect(x + 28, hy - b.h, 3, b.h);
+              g.fillStyle = B.rgbStr(body);
+              g.fillRect(x, hy - 46, 152, 8);
+              if (b.kind === 'bridge_twin') {
+                g.fillRect(x + 278, hy - 128, 12, 128);
+                g.fillRect(x + 308, hy - 122, 12, 122);
+                g.fillRect(x + 278, hy - 98, 42, 7);
+                g.fillRect(x + 216, hy - 44, 178, 8);
+                for (let cx = 0; cx < 204; cx += 2) {
+                  const u = cx / 204;
+                  const sag = Math.sin(u * Math.PI) * 58;
+                  g.fillRect(x + 76 + cx, Math.round(hy - b.h + 18 + u * 50 + sag), 2, 2);
+                }
+              }
+            } else {
+              const lean = b.kind === 'tower_lean_r' ? 0.09 : b.kind === 'tower_lean_l' ? -0.09 : 0;
+              for (let ry = 0; ry < b.h; ry += 2) {
+                if (ry > b.h - 14 && ((ry + b.seed * 7) % 10 > 5)) continue;
+                const lx = x + Math.round(ry * lean);
+                g.fillStyle = B.rgbStr(body);
+                g.fillRect(lx, hy - ry, b.w, 2);
+                g.fillStyle = B.rgbStr(lit, 0.65);
+                g.fillRect(lx, hy - ry, 4, 2);
+                if (ry % 12 === 4 && ry < b.h - 16) {
+                  g.fillStyle = B.rgbStr(winCol, 0.55);
+                  for (let wx = 8; wx < b.w - 10; wx += 10) g.fillRect(lx + wx, hy - ry, 5, 6);
+                }
+              }
             }
-            // Flickering orange gas-flare stack on right side of rig
-            ctx.fillRect(ox + 168, horizonY - 104, 4, 56);
-            const fl = 0.65 + 0.35 * Math.sin(state.time * 9.5 + ox * 0.03);
-            ctx.fillStyle = `rgba(249, 115, 22, ${fl.toFixed(2)})`;
-            ctx.fillRect(ox + 166, horizonY - 116, 9, 12);
-            ctx.fillStyle = '#fef08a';
-            ctx.fillRect(ox + 168, horizonY - 112, 5, 6);
           }
         }
+      };
+
+      const renderAbove = (g, hy) => {
+        if (hy <= 0) return;
+        const grad = g.createLinearGradient(0, 0, 0, hy);
+        let topC = pal.skyTop, midC = pal.skyMid, botC = pal.skyBot;
+        if (isRain) {
+          topC = B.mix(topC, [36, 48, 62], 0.50);
+          midC = B.mix(midC, [52, 66, 82], 0.42);
+          botC = B.mix(botC, [92, 108, 122], 0.34);
+        }
+        if (isMist) {
+          topC = B.mix(topC, pal.haze, 0.22);
+          midC = B.mix(midC, pal.haze, 0.34);
+          botC = B.mix(botC, pal.haze, 0.48);
+        }
+        grad.addColorStop(0, B.rgbStr(topC));
+        grad.addColorStop(0.55, B.rgbStr(midC));
+        grad.addColorStop(1, B.rgbStr(botC));
+        g.fillStyle = grad;
+        g.fillRect(0, 0, B.W, Math.max(0, hy + 2));
+
+        // Stars & Moon / Sun halo
+        if (tod === 'night' && !isRain) {
+          for (let i = 0; i < B.STARS.length; i++) {
+            const s = B.STARS[i];
+            const sy = s.y - (B.BASE_HY - hy) * 0.45;
+            if (sy < 0 || sy > hy - 20) continue;
+            const tw = 0.25 + 0.75 * Math.abs(Math.sin(t * s.speed + s.phase));
+            g.fillStyle = s.tint;
+            g.globalAlpha = tw * (isMist ? 0.4 : 0.92);
+            g.fillRect(s.x, Math.round(sy), s.size, s.size);
+            if (s.cross && tw > 0.72) {
+              g.globalAlpha = tw * 0.4;
+              g.fillRect(s.x - 2, Math.round(sy), 6, 1);
+              g.fillRect(s.x, Math.round(sy) - 2, 1, 6);
+            }
+          }
+          g.globalAlpha = 1;
+          const mx = 480, my = hy - 196;
+          const halo = g.createRadialGradient(mx, my, 8, mx, my, 68);
+          halo.addColorStop(0, B.rgbStr(pal.sun, 0.34));
+          halo.addColorStop(0.5, B.rgbStr(pal.sun, 0.10));
+          halo.addColorStop(1, B.rgbStr(pal.sun, 0));
+          g.fillStyle = halo;
+          g.fillRect(mx - 68, my - 68, 136, 136);
+          g.fillStyle = B.rgbStr(pal.sun);
+          for (let dy = -14; dy <= 14; dy += 2) {
+            for (let dx = -14; dx <= 14; dx += 2) {
+              if (dx * dx + dy * dy <= 196) g.fillRect(mx + dx, Math.round(my + dy), 2, 2);
+            }
+          }
+        } else if (!isRain) {
+          const sx = tod === 'day' ? 480 : 656;
+          const sy = tod === 'day' ? hy - 190 : hy - 64;
+          const rad = tod === 'day' ? 140 : 190;
+          const halo = g.createRadialGradient(sx, sy, 10, sx, sy, rad);
+          halo.addColorStop(0, B.rgbStr(pal.sun, tod === 'day' ? 0.35 : 0.62));
+          halo.addColorStop(0.35, B.rgbStr(pal.sun, tod === 'day' ? 0.14 : 0.24));
+          halo.addColorStop(1, B.rgbStr(pal.sun, 0));
+          g.fillStyle = halo;
+          g.fillRect(sx - rad, sy - rad, rad * 2, rad * 2);
+          if (tod === 'dusk' || tod === 'dawn') {
+            g.fillStyle = B.rgbStr(pal.sun, 0.94);
+            for (let dy = -20; dy <= 20; dy += 2) {
+              if (sy + dy > hy) continue;
+              for (let dx = -20; dx <= 20; dx += 2) {
+                if (dx * dx + dy * dy <= 400) g.fillRect(sx + dx, Math.round(sy + dy), 2, 2);
+              }
+            }
+          }
+        }
+
+        // Distant sheet lightning glow in storm rain
+        if (isRain && (t % 6.1 > 5.78 && t % 6.1 < 5.95)) {
+          g.fillStyle = 'rgba(218, 236, 255, 0.16)';
+          g.fillRect(0, 0, B.W, hy);
+        }
+
+        const isStormClouds = zone === 'danger' || isRain;
+        // High wispy cirrus
+        const hOff = B.wrap(scrollX * 0.028 + t * 2.5, B.HIGH_CLOUD_PERIOD);
+        for (let i = 0; i < B.HIGH_CLOUDS.length; i++) {
+          const c = B.HIGH_CLOUDS[i];
+          const img = B.renderCumulus(c.sp, pal, isStormClouds);
+          const bx = Math.round(c.x - hOff);
+          const by = Math.round(hy - B.BASE_HY + c.y);
+          for (const sh of [-B.HIGH_CLOUD_PERIOD, 0, B.HIGH_CLOUD_PERIOD]) {
+            const px = bx + sh;
+            if (px + c.sp.cw >= 0 && px <= B.W) g.drawImage(img, px, by);
+          }
+        }
+        // Giant horizon-hugging sculpted cumulus towers
+        const tSpeed = zone === 'danger' ? 9.5 : 3.2;
+        const tOff = B.wrap(scrollX * 0.048 + t * tSpeed, B.CLOUD_TOWER_PERIOD);
+        for (let i = 0; i < B.CLOUD_TOWERS.length; i++) {
+          const c = B.CLOUD_TOWERS[i];
+          const img = B.renderCumulus(c.sp, pal, isStormClouds);
+          const bx = Math.round(c.x - tOff);
+          const by = Math.round(hy - c.sp.ch + c.yOff);
+          for (const sh of [-B.CLOUD_TOWER_PERIOD, 0, B.CLOUD_TOWER_PERIOD]) {
+            const px = bx + sh;
+            if (px + c.sp.cw >= 0 && px <= B.W) g.drawImage(img, px, by);
+          }
+        }
+
+        // Soft horizon mist veil blending clouds into sea line
+        const hGrad = g.createLinearGradient(0, hy - 82, 0, hy);
+        hGrad.addColorStop(0, B.rgbStr(pal.haze, 0));
+        hGrad.addColorStop(1, B.rgbStr(pal.haze, isMist ? 0.54 : meta.fogStrength * 0.65));
+        g.fillStyle = hGrad;
+        g.fillRect(0, hy - 82, B.W, 82);
+
+        // 3 Core Sea-Zone Lineless Far Landmarks (strictly NO skyscrapers in safe waters!)
+        if (zone === 'safe') drawSafeFar(g, hy);
+        else if (zone === 'danger') drawDangerFar(g, hy);
+        else drawSunkenFar(g, hy);
+
+        // Soft slanted atmospheric light shafts in clear/mist
+        if (!isRain) {
+          const shOff = B.wrap(scrollX * 0.07, 960);
+          g.fillStyle = tod === 'night' ? 'rgba(170,220,255,0.032)' : B.rgbStr(pal.sun, 0.045);
+          for (let i = 0; i < 3; i++) {
+            const x0 = B.wrap(i * 340 + 60 - shOff, 1140) - 140;
+            const sw = 48 + (i % 2) * 32;
+            g.beginPath();
+            g.moveTo(x0, 0); g.lineTo(x0 + sw, 0);
+            g.lineTo(x0 - 110 + sw * 1.4, hy); g.lineTo(x0 - 110, hy);
+            g.closePath(); g.fill();
+          }
+        }
+      };
+
+      // Render sky + clouds + landmarks into offscreen mirror buffer AND onto main canvas
+      if (horizonY > 0) {
+        B.reflCtx.clearRect(0, 0, B.W, Math.min(B.H, horizonY + 4));
+        renderAbove(B.reflCtx, horizonY);
+        ctx.drawImage(B.reflSky, 0, 0, B.W, Math.min(B.H, horizonY + 2), 0, 0, B.W, Math.min(B.H, horizonY + 2));
       }
 
-      // Horizon atmospheric haze band (pixelcore BG3/BG2 depth fog blending landmarks into sea line)
-      if (horizonY > 12 && horizonY < 540) {
-        ctx.fillStyle = mixRgb(cBot, [175, 194, 206], 0.22);
-        ctx.globalAlpha = 0.24;
-        ctx.fillRect(0, horizonY - 18, 960, 18);
-        ctx.globalAlpha = 0.36;
-        ctx.fillRect(0, horizonY - 6, 960, 6);
-        ctx.globalAlpha = 1;
-      }
-
-      if (horizonY < 540) {
+      // True CELESTAY-style scanline-rippled inverted mirror water reflection
+      if (horizonY < B.H) {
         const y0 = Math.max(0, horizonY);
-        const seaH = 540 - y0;
-        const cFar = parseHex(th.farSea), cMid = parseHex(th.midSea), cNear = parseHex(th.nearSea);
-        // Plan A (pixelcore stepped ocean bands + 2px ordered dither seams)
-        const seaStops = [
-          { f: 0.00, col: cFar },
-          { f: 0.14, col: [Math.round(cFar[0]*0.6+cMid[0]*0.4), Math.round(cFar[1]*0.6+cMid[1]*0.4), Math.round(cFar[2]*0.6+cMid[2]*0.4)] },
-          { f: 0.34, col: cMid },
-          { f: 0.62, col: [Math.round(cMid[0]*0.5+cNear[0]*0.5), Math.round(cMid[1]*0.5+cNear[1]*0.5), Math.round(cMid[2]*0.5+cNear[2]*0.5)] },
-          { f: 0.84, col: cNear },
-        ];
-        for (let si = 0; si < seaStops.length; si++) {
-          const sy = y0 + Math.round(seaStops[si].f * seaH);
-          const nextY = (si < seaStops.length - 1) ? (y0 + Math.round(seaStops[si + 1].f * seaH)) : 540;
-          const sh = Math.max(1, nextY - sy);
-          ctx.fillStyle = `rgb(${seaStops[si].col[0]},${seaStops[si].col[1]},${seaStops[si].col[2]})`;
-          ctx.fillRect(0, sy, 960, sh);
-          if (si < seaStops.length - 1 && nextY - 2 >= y0) {
-            const nc = seaStops[si + 1].col;
-            ctx.fillStyle = `rgb(${nc[0]},${nc[1]},${nc[2]})`;
-            for (let dx = 0; dx < 960; dx += 4) {
-              ctx.fillRect(dx, nextY - 2, 2, 1);
-              ctx.fillRect(dx + 2, nextY - 1, 2, 1);
+        const seaH = B.H - y0;
+        const og = ctx.createLinearGradient(0, y0, 0, B.H);
+        og.addColorStop(0, B.rgbStr(pal.seaTop));
+        og.addColorStop(0.45, B.rgbStr(pal.seaMid));
+        og.addColorStop(1, B.rgbStr(pal.seaBot));
+        ctx.fillStyle = og;
+        ctx.fillRect(0, y0, B.W, seaH);
+
+        if (horizonY > 4) {
+          const reflAlpha = meta.reflStrength * (isRain ? 0.58 : isMist ? 0.78 : 1.0);
+          ctx.save();
+          for (let dy = 0; dy < seaH; dy += 2) {
+            const srcY = Math.round(horizonY - 2 - dy * 1.12);
+            if (srcY < 0) break;
+            const depth = dy / Math.max(1, seaH);
+            const waveOff = Math.round(
+              Math.sin(t * (meta.waveSpeed * 1.25) + dy * 0.22) * (1.5 + depth * meta.waveAmp * 2.1) +
+              Math.sin(t * 0.9 + dy * 0.08 + scrollX * 0.02) * (depth * 4.0)
+            );
+            ctx.globalAlpha = reflAlpha * (1 - depth * 0.58);
+            ctx.drawImage(B.reflSky, 0, srcY, B.W, 2, waveOff, y0 + dy, B.W, 2);
+          }
+          ctx.restore();
+        }
+
+        // Soft horizon mist seam blending mirror into sky
+        const hSeam = ctx.createLinearGradient(0, y0, 0, y0 + 18);
+        hSeam.addColorStop(0, B.rgbStr(pal.haze, zone === 'sunken' ? 0.55 : 0.30));
+        hSeam.addColorStop(1, B.rgbStr(pal.haze, 0));
+        ctx.fillStyle = hSeam;
+        ctx.fillRect(0, y0, B.W, 18);
+
+        // Vertical sun/moon shimmer ribbon rippling across water
+        if (!isRain) {
+          const gx = tod === 'night' ? 480 : (tod === 'day' ? 480 : 656);
+          for (let y = y0 + 2; y < B.H; y += 3) {
+            const depth = (y - y0) / Math.max(1, seaH);
+            const spread = 18 + depth * (tod === 'night' ? 76 : 112);
+            const wob = Math.round(Math.sin(t * 2.4 + y * 0.16) * (4 + depth * 12));
+            const len = Math.max(8, Math.round(spread * (0.4 + 0.56 * Math.sin(t * 1.8 + y * 0.42))));
+            ctx.fillStyle = B.rgbStr(pal.sun, (tod === 'night' ? 0.44 : 0.26) * (1 - depth * 0.45));
+            ctx.fillRect(Math.round(gx + wob - len / 2), y, len, 2);
+          }
+        }
+
+        // Sunken City mid-ground half-submerged concrete ruins (ONLY in sunken zone!)
+        if (zone === 'sunken') {
+          const off = B.wrap(scrollX * 0.34, B.CITY_MID_PERIOD);
+          const body = pal.midSil;
+          const shade = B.mix(pal.midSil, [12, 20, 26], 0.34);
+          const lit = B.mix(pal.midSil, pal.haze, 0.36);
+          const moss = B.mix(body, [62, 98, 76], 0.45);
+          const rust = B.mix(body, [124, 72, 52], 0.42);
+          const baseY = horizonY + 12;
+          for (let i = 0; i < B.CITY_MID_ITEMS.length; i++) {
+            const r = B.CITY_MID_ITEMS[i];
+            for (const sh of [-B.CITY_MID_PERIOD, 0, B.CITY_MID_PERIOD]) {
+              const x = Math.round(r.x - off + sh);
+              if (x + r.w < -60 || x > B.W + 60) continue;
+              if (r.kind === 'overpass_gap' || r.kind === 'overpass_end') {
+                ctx.fillStyle = B.rgbStr(body);
+                ctx.fillRect(x + 18, baseY - 36, 18, 36);
+                ctx.fillRect(x, baseY - 48, r.kind === 'overpass_gap' ? 96 : 136, 12);
+                ctx.fillStyle = B.rgbStr(lit);
+                ctx.fillRect(x, baseY - 48, r.kind === 'overpass_gap' ? 96 : 136, 3);
+                if (r.kind === 'overpass_gap') {
+                  ctx.fillStyle = B.rgbStr(body);
+                  ctx.fillRect(x + 196, baseY - 36, 18, 36);
+                  ctx.fillRect(x + 136, baseY - 48, 100, 12);
+                  ctx.fillStyle = B.rgbStr(lit);
+                  ctx.fillRect(x + 136, baseY - 48, 100, 3);
+                  ctx.fillStyle = B.rgbStr(rust);
+                  ctx.fillRect(x + 96, baseY - 44, 12, 3);
+                  ctx.fillRect(x + 124, baseY - 42, 12, 3);
+                }
+              } else if (r.kind === 'rebar_cluster' || r.kind === 'rebar_slab') {
+                ctx.fillStyle = B.rgbStr(body);
+                ctx.fillRect(x, baseY - r.h + 8, r.w, r.h - 8);
+                ctx.fillStyle = B.rgbStr(lit);
+                ctx.fillRect(x + 2, baseY - r.h + 8, r.w - 4, 3);
+                ctx.fillStyle = B.rgbStr(moss);
+                ctx.fillRect(x, baseY - 6, r.w, 6);
+                ctx.fillStyle = B.rgbStr(rust);
+                for (let rx = x + 6; rx < x + r.w - 6; rx += 10) ctx.fillRect(rx, baseY - r.h - 4, 2, 12);
+              } else {
+                ctx.fillStyle = B.rgbStr(body);
+                ctx.fillRect(x, baseY - r.h, r.w, r.h);
+                ctx.fillStyle = B.rgbStr(lit);
+                ctx.fillRect(x, baseY - r.h, 6, r.h);
+                ctx.fillRect(x, baseY - r.h, r.w, 4);
+                ctx.fillStyle = B.rgbStr(shade);
+                ctx.fillRect(x + r.w - 8, baseY - r.h, 8, r.h);
+                ctx.fillStyle = B.rgbStr(moss, 0.72);
+                ctx.fillRect(x, baseY - 12, r.w, 12);
+                for (let wy = baseY - r.h + 14; wy < baseY - 18; wy += 18) {
+                  for (let wx = x + 12; wx < x + r.w - 16; wx += 16) {
+                    ctx.fillStyle = B.rgbStr(shade);
+                    ctx.fillRect(wx, wy, 9, 11);
+                    ctx.fillStyle = B.rgbStr(pal.haze, 0.16);
+                    ctx.fillRect(wx, wy, 3, 11);
+                  }
+                }
+              }
+              const refH = Math.min(54, Math.round(r.h * 0.65));
+              for (let ry = 0; ry < refH; ry += 2) {
+                const ws = Math.round(Math.sin(t * 2.1 + ry * 0.22 + x * 0.04) * (1.2 + ry * 0.09));
+                ctx.fillStyle = B.rgbStr(shade, 0.34 * (1 - ry / refH));
+                ctx.fillRect(x + ws, baseY + ry, r.w, 2);
+              }
             }
           }
         }
-        // Crisp 1px sunlit horizon shimmer line
-        ctx.fillStyle = mixRgb(cFar, cBot, 0.45);
-        ctx.fillRect(0, y0, 960, 1);
 
-        // Perspective receding wave-crest streaks (pixelcore createPerspPlane / streakField)
-        const waveRows = [
-          { yOff: 12, p: 0.25, len: 7,  gap: 54, h: 1, a: 0.24 },
-          { yOff: 28, p: 0.38, len: 10, gap: 62, h: 1, a: 0.28 },
-          { yOff: 52, p: 0.55, len: 14, gap: 74, h: 1, a: 0.32 },
-          { yOff: 84, p: 0.72, len: 18, gap: 86, h: 2, a: 0.28 },
-          { yOff: 126, p: 0.90, len: 24, gap: 98, h: 2, a: 0.24 },
-          { yOff: 170, p: 1.00, len: 28, gap: 112, h: 2, a: 0.20 },
-        ];
-        ctx.fillStyle = th.foam;
-        for (let ri = 0; ri < waveRows.length; ri++) {
-          const wr = waveRows[ri];
-          const wy = Math.round(horizonY + wr.yOff);
-          if (wy <= 0 || wy >= 538) continue;
-          ctx.globalAlpha = wr.a;
-          const rowShift = -Math.floor(((scrollX * wr.p) + state.time * (6 + ri * 3.5) * (ri % 2 === 0 ? 1 : -0.6)) % wr.gap);
-          for (let wx = rowShift - wr.gap; wx < 960 + wr.gap; wx += wr.gap) {
-            const jitterY = Math.round(Math.sin(state.time * (1.8 + ri * 0.3) + (wx + ri * 47) * 0.03) * 1.1);
-            const segLen = wr.len + ((Math.abs(wx * 7 + ri * 13) % 7) - 3);
-            ctx.fillRect(wx + (ri * 19) % 23, wy + jitterY, Math.max(4, segLen), wr.h);
+        // Perspective rolling wave-crest glints & whitecaps
+        const rowCount = 9;
+        for (let r = 0; r < rowCount; r++) {
+          const pp = (r + 0.5) / rowCount;
+          const depth = pp * pp;
+          const ry = Math.round(y0 + 6 + depth * (seaH - 14));
+          const rowScroll = scrollX * (0.22 + depth * 0.96) + t * (12 + depth * 28);
+          const period = 420 + r * 43;
+          const count = zone === 'danger' ? 7 : 5;
+          const waveLen = Math.round(12 + depth * (zone === 'danger' ? 40 : 28));
+          for (let k = 0; k < count; k++) {
+            const wx = Math.round(B.wrap(k * (period / count) + B.hash(r * 19 + k) * 55 - rowScroll, period + 80)) - 40;
+            if (wx + waveLen < 0 || wx > B.W) continue;
+            const bobY = ry + Math.round(Math.sin(t * meta.waveSpeed + k * 2.2 + r) * meta.waveAmp * (0.2 + depth * 0.55));
+            const fa = 0.22 + depth * (zone === 'danger' ? 0.52 : 0.30);
+            if (zone === 'danger') {
+              ctx.fillStyle = B.rgbStr(pal.seaBot, 0.36 + depth * 0.22);
+              ctx.fillRect(wx - 4, bobY + 2, waveLen + 8, 3);
+            }
+            ctx.fillStyle = isBio ? `rgba(34, 211, 238, ${Math.min(0.95, fa * 1.4).toFixed(2)})` : B.rgbStr(pal.foam, fa);
+            ctx.fillRect(wx, bobY, waveLen, depth > 0.58 ? 2 : 1);
           }
         }
-        ctx.globalAlpha = 1;
 
-        if (w.bioGlow) {
-          // Bioluminescent cyan sea-firefly shimmer along the night water surface!
-          for (let bi = 0; bi < 22; bi++) {
-            const bx = Math.round(((bi * 73 - scrollX * 0.45 + Math.sin(state.time * 1.4 + bi) * 14) % 960 + 960) % 960);
-            const by = Math.round(horizonY + 18 + ((bi * 31) % Math.max(40, 520 - horizonY)));
-            const glow = 0.35 + 0.6 * Math.abs(Math.sin(state.time * 2.8 + bi * 1.3));
-            ctx.fillStyle = `rgba(56, 189, 248, ${glow.toFixed(2)})`;
-            ctx.fillRect(bx, by, 3, 2);
-            ctx.fillStyle = `rgba(186, 230, 253, ${(glow * 0.7).toFixed(2)})`;
-            ctx.fillRect(bx + 1, by, 1, 1);
+        // Bioluminescent cyan sea-firefly shimmer ribbons
+        if (isBio) {
+          for (let i = 0; i < B.BIO_TRAILS.length; i++) {
+            const sp = B.BIO_TRAILS[i];
+            const y = Math.round(y0 + 10 + sp.depth * (seaH - 18));
+            const spd = 0.26 + sp.depth * 0.92;
+            const x = Math.round(B.wrap(sp.x - scrollX * spd - t * 22, B.W + 80)) - 40;
+            const glow = 0.22 + 0.78 * Math.abs(Math.sin(t * 2.4 + sp.phase));
+            ctx.fillStyle = `rgba(34, 211, 238, ${(glow * 0.72).toFixed(2)})`;
+            ctx.fillRect(x, y, sp.w, 2);
+            if (glow > 0.68) {
+              ctx.fillStyle = 'rgba(207, 250, 254, 0.95)';
+              ctx.fillRect(x + Math.floor(sp.w * 0.45), y, 3, 2);
+            }
+          }
+        }
+
+        // Sparse atmospheric background life: sweeping gulls & leaping flying-fish in safe waters
+        if (!isRain && horizonY > 80) {
+          const gCol = B.rgbStr(B.mix(pal.farSil, [240, 245, 250], tod === 'night' ? 0.15 : 0.62), 0.72);
+          ctx.fillStyle = gCol;
+          for (let i = 0; i < B.FG_GULLS.length; i++) {
+            const g = B.FG_GULLS[i];
+            const gx = Math.round(B.wrap(g.x + t * g.spd - scrollX * 0.22, 1300)) - 140;
+            const gy = Math.round(g.y + Math.sin(t * 1.4 + g.phase) * 8);
+            if (gx < -30 || gx > B.W + 30 || gy > horizonY - 18) continue;
+            const flap = Math.sin(t * 4.8 + g.phase) > 0 ? -2 : 2;
+            const s = g.big ? 2 : 1;
+            ctx.fillRect(gx - 4 * s, gy + flap, 3 * s, s);
+            ctx.fillRect(gx - s, gy, 2 * s, s);
+            ctx.fillRect(gx + s, gy + flap, 3 * s, s);
+          }
+        }
+        if (zone === 'safe' && !isRain) {
+          for (let i = 0; i < B.FG_FISH.length; i++) {
+            const ff = B.FG_FISH[i];
+            const u = ((t + ff.phase) % ff.period) / ff.period;
+            if (u > 0.18) continue;
+            const p = u / 0.18;
+            const fx = Math.round(B.wrap(ff.baseX + ff.dir * p * 108 - scrollX * 0.45, B.W));
+            const fy = Math.round(y0 + 36 - Math.sin(p * Math.PI) * 34);
+            ctx.fillStyle = B.rgbStr(pal.foam, 0.85);
+            ctx.fillRect(fx - 3, fy, 7, 2);
+            ctx.fillRect(fx - 1, fy - 1, 3, 1);
+            if (p < 0.18 || p > 0.82) {
+              ctx.fillRect(fx - 6, y0 + 36, 12, 2);
+            }
           }
         }
       }
@@ -7988,6 +8342,37 @@ window.V5_RPG_ASSETS = {
       if (isUnderwater && state.diveAlertFlash > 0.02) {
         ctx.fillStyle = `rgba(239, 68, 68, ${(state.diveAlertFlash * 0.28).toFixed(3)})`;
         ctx.fillRect(0, 0, 960, 540);
+      }
+
+      // Crisp black letterbox framing for indoor scenes to compress vertical height
+      if (isIndoorBrig) {
+        // Low-ceiling claustrophobic pirate brig hold (compresses 540px -> 360px band, keeping hatch/bubble/cage/floor intact)
+        const topBar = 118, botBar = 62;
+        ctx.fillStyle = '#05070a';
+        ctx.fillRect(0, 0, 960, topBar);
+        ctx.fillRect(0, 540 - botBar, 960, botBar);
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(0, topBar, 960, 2);
+        ctx.fillRect(0, 540 - botBar - 2, 960, 2);
+        // Subtle hull bulkhead shadow gradient beneath ceiling trim
+        const cg = ctx.createLinearGradient(0, topBar + 2, 0, topBar + 24);
+        cg.addColorStop(0, 'rgba(0,0,0,0.55)');
+        cg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = cg;
+        ctx.fillRect(0, topBar + 2, 960, 22);
+      } else if (state.segment === 'seg1_lab') {
+        // Smoothly compress lab ceiling height indoors, open up to full sky when exiting onto the cliff
+        const indoorT = Math.max(0, Math.min(1, (1080 - state.player.x) / 140));
+        if (indoorT > 0.02) {
+          const topBar = Math.round(48 * indoorT);
+          const botBar = Math.round(52 * indoorT);
+          ctx.fillStyle = '#05070a';
+          ctx.fillRect(0, 0, 960, topBar);
+          ctx.fillRect(0, 540 - botBar, 960, botBar);
+          ctx.fillStyle = `rgba(51, 65, 85, ${(0.85 * indoorT).toFixed(2)})`;
+          ctx.fillRect(0, topBar, 960, 1);
+          ctx.fillRect(0, 540 - botBar - 1, 960, 1);
+        }
       }
 
       ctx.restore();
