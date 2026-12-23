@@ -1082,21 +1082,34 @@ window.V5_RPG_ASSETS = {
           b.fillRect(x, ry, 1, 4);
           b.fillRect(x - 1, ry + 4, 1, 3);
         }
-        // Bow brass lantern pixel halo pulse at (172, 124)
-        const lanR = 6 + (tick % 4 === 0 ? 2 : 0);
-        b.fillStyle = 'rgba(251, 191, 36, 0.22)';
-        b.fillRect(172 - lanR, 124 - lanR, lanR * 2, lanR * 2);
+        // Bow brass lantern soft radial halo + warm reflection glints at (172, 124)
+        const lanPulse = (tick % 4 === 0) ? 1 : 0;
+        const lanG = b.createRadialGradient(172, 124, 1, 172, 124, 14 + lanPulse * 2);
+        lanG.addColorStop(0, 'rgba(254, 240, 138, 0.54)');
+        lanG.addColorStop(0.45, 'rgba(251, 191, 36, 0.22)');
+        lanG.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        b.fillStyle = lanG;
+        b.fillRect(156, 108, 32, 32);
         b.fillStyle = '#fef08a';
         b.fillRect(171, 123, 2, 3);
-        // Sea crest sparkles
-        b.fillStyle = 'rgba(224, 242, 254, 0.65)';
-        for (let w = 0; w < 12; w++) {
-          const wx = (w * 29 + (tick >> 1)) % 155;
-          const wy = 112 + (w * 7) % 58;
-          b.fillRect(wx, wy, 3, 1);
+        // Horizon sunset reflection glints & sea crest sparkles
+        for (let w = 0; w < 14; w++) {
+          const gy = 112 + w * 4;
+          const spread = 8 + w * 3;
+          const gx = Math.round(112 + Math.sin(tick * 0.45 + w * 1.7) * spread);
+          b.fillStyle = w < 7 ? 'rgba(253, 224, 138, 0.36)' : 'rgba(251, 191, 36, 0.22)';
+          b.fillRect(gx, gy, Math.max(2, 6 - (w >> 2)), 1);
         }
-        // Distant mountain peak red/amber beacon blink
+        b.fillStyle = 'rgba(224, 242, 254, 0.48)';
+        for (let w = 0; w < 10; w++) {
+          const wx = (w * 31 + (tick >> 1)) % 152;
+          const wy = 114 + (w * 11) % 56;
+          b.fillRect(wx, wy, 2 + (w % 2), 1);
+        }
+        // Distant mountain peak amber beacon with soft dim halo
         if ((tick % 12) < 7) {
+          b.fillStyle = 'rgba(253, 224, 71, 0.22)';
+          b.fillRect(116, 70, 6, 6);
           b.fillStyle = '#fde047';
           b.fillRect(118, 72, 2, 2);
         }
@@ -5652,13 +5665,34 @@ window.V5_RPG_ASSETS = {
             }
           }
           g.globalAlpha = 1;
+          // CELESTAY-style occasional shooting stars streaking across clear night sky
+          for (let mi = 0; mi < 2; mi++) {
+            const mCycle = (t * 0.19 + mi * 0.53) % 1;
+            if (mCycle < 0.16) {
+              const mp = mCycle / 0.16;
+              const sx0 = 190 + mi * 460 + mp * 110;
+              const sy0 = 26 + mi * 32 + mp * 44;
+              const ma = Math.sin(mp * Math.PI) * 0.85;
+              g.strokeStyle = `rgba(224, 242, 254, ${ma.toFixed(2)})`;
+              g.lineWidth = 1.2;
+              g.beginPath(); g.moveTo(sx0, sy0); g.lineTo(sx0 - 26, sy0 - 11); g.stroke();
+              g.fillStyle = `rgba(255, 255, 255, ${ma.toFixed(2)})`;
+              g.fillRect(Math.round(sx0), Math.round(sy0), 2, 2);
+            }
+          }
           const mx = 480, my = hy - 196;
-          const halo = g.createRadialGradient(mx, my, 8, mx, my, 68);
-          halo.addColorStop(0, B.rgbStr(pal.sun, 0.34));
-          halo.addColorStop(0.5, B.rgbStr(pal.sun, 0.10));
+          // Concentric CELESTAY stepped pixel moon halo rings + soft glow
+          const halo = g.createRadialGradient(mx, my, 8, mx, my, 74);
+          halo.addColorStop(0, B.rgbStr(pal.sun, 0.42));
+          halo.addColorStop(0.45, B.rgbStr(pal.sun, 0.14));
           halo.addColorStop(1, B.rgbStr(pal.sun, 0));
           g.fillStyle = halo;
-          g.fillRect(mx - 68, my - 68, 136, 136);
+          g.fillRect(mx - 74, my - 74, 148, 148);
+          g.strokeStyle = B.rgbStr(pal.sun, 0.13);
+          g.lineWidth = 2;
+          g.beginPath(); g.arc(mx, my, 28, 0, Math.PI * 2); g.stroke();
+          g.strokeStyle = B.rgbStr(pal.sun, 0.07);
+          g.beginPath(); g.arc(mx, my, 46, 0, Math.PI * 2); g.stroke();
           g.fillStyle = B.rgbStr(pal.sun);
           for (let dy = -14; dy <= 14; dy += 2) {
             for (let dx = -14; dx <= 14; dx += 2) {
@@ -5930,16 +5964,39 @@ window.V5_RPG_ASSETS = {
           for (let i = 0; i < B.FG_FISH.length; i++) {
             const ff = B.FG_FISH[i];
             const u = ((t + ff.phase) % ff.period) / ff.period;
-            if (u > 0.18) continue;
-            const p = u / 0.18;
-            const fx = Math.round(B.wrap(ff.baseX + ff.dir * p * 108 - scrollX * 0.45, B.W));
-            const fy = Math.round(y0 + 36 - Math.sin(p * Math.PI) * 34);
-            ctx.fillStyle = B.rgbStr(pal.foam, 0.85);
-            ctx.fillRect(fx - 3, fy, 7, 2);
-            ctx.fillRect(fx - 1, fy - 1, 3, 1);
+            if (u > 0.22) continue;
+            const p = u / 0.22;
+            const fx = Math.round(B.wrap(ff.baseX + ff.dir * p * 116 - scrollX * 0.45, B.W));
+            const fy = Math.round(y0 + 38 - Math.sin(p * Math.PI) * 36);
+            const tilt = p < 0.5 ? -2 : 2;
+            ctx.fillStyle = B.rgbStr(pal.foam, 0.90);
+            ctx.fillRect(fx - 4, fy, 8, 3);
+            ctx.fillStyle = 'rgba(125, 211, 252, 0.80)';
+            ctx.fillRect(fx - ff.dir * 6, fy + tilt, 3, 2);
+            ctx.fillRect(fx + ff.dir * 3, fy - 1, 2, 2);
             if (p < 0.18 || p > 0.82) {
-              ctx.fillRect(fx - 6, y0 + 36, 12, 2);
+              const spSpread = Math.round((p < 0.18 ? p / 0.18 : (1 - p) / 0.18) * 10);
+              ctx.fillStyle = B.rgbStr(pal.foam, 0.72);
+              ctx.fillRect(fx - 6 - spSpread, y0 + 37, 5, 2);
+              ctx.fillRect(fx + 2 + spSpread, y0 + 37, 5, 2);
+              ctx.fillRect(fx - 2, y0 + 33 - Math.round(spSpread * 0.6), 2, 2);
             }
+          }
+          // Orion Blue & CELESTAY inspired lineless foreground sea-kelp ribbons & spray shimmer
+          for (let ki = 0; ki < 4; ki++) {
+            const kx = Math.round(B.wrap(ki * 290 + 95 - scrollX * 1.15 - t * 9, 1180)) - 100;
+            const ky = Math.round(522 + Math.sin(t * 2.1 + ki * 2.1) * 3);
+            ctx.fillStyle = 'rgba(13, 108, 102, 0.42)';
+            ctx.fillRect(kx, ky, 38, 4);
+            ctx.fillStyle = 'rgba(45, 212, 191, 0.28)';
+            ctx.fillRect(kx + 8, ky - 2, 18, 2);
+          }
+          for (let si = 0; si < 6; si++) {
+            const spX = Math.round(B.wrap(si * 173 - scrollX * 1.28 - t * 30, 1060)) - 50;
+            const spY = Math.round(494 + ((si * 23) % 40) + Math.sin(t * 2.8 + si) * 3);
+            const spA = (0.12 + 0.12 * Math.sin(t * 2.4 + si * 1.7)).toFixed(2);
+            ctx.fillStyle = `rgba(224, 242, 254, ${spA})`;
+            ctx.fillRect(spX, spY, 12 + (si % 3) * 7, 2);
           }
         }
       }
@@ -6456,11 +6513,23 @@ window.V5_RPG_ASSETS = {
       });
 
       if (surfY > -16 && surfY < 540) {
+        // CELESTAY-style Fresnel refraction sheen + luminous dual-wave meniscus ribbon
+        const refG = ctx.createLinearGradient(0, Math.max(0, surfY - 2), 0, surfY + 26);
+        refG.addColorStop(0, 'rgba(224, 242, 254, 0.55)');
+        refG.addColorStop(0.28, 'rgba(125, 211, 252, 0.28)');
+        refG.addColorStop(1, 'rgba(14, 116, 144, 0)');
+        ctx.fillStyle = refG;
+        ctx.fillRect(0, Math.max(0, surfY - 2), 960, 28);
         for (let wx = 0; wx < 960; wx += 4) {
           const wy = surfY + Math.round(Math.sin(state.time * 3.1 + (wx + cx) * 0.032) * 2.2 + Math.cos(state.time * 1.9 + (wx + cx) * 0.075) * 1.1);
           ctx.fillStyle = 'rgba(125, 211, 252, 0.58)'; ctx.fillRect(wx, wy + 2, 4, 3);
           ctx.fillStyle = (wx + Math.floor(state.time * 24)) % 16 < 10 ? 'rgba(240, 249, 255, 0.92)' : 'rgba(186, 230, 253, 0.78)';
           ctx.fillRect(wx, wy, 4, 2);
+        }
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.30)';
+        for (let wx = 0; wx < 960; wx += 26) {
+          const wy = surfY + 8 + Math.round(Math.sin(state.time * 4.2 + (wx + cx) * 0.06) * 2);
+          ctx.fillRect(wx, wy, 12, 1);
         }
       }
       const cliffEdgeX = (wy) => 176 + Math.round(Math.sin(wy * 0.017) * 18) + Math.round(Math.cos(wy * 0.041 + 0.8) * 10) + (wy > 420 ? 34 : 0);
@@ -6763,6 +6832,21 @@ window.V5_RPG_ASSETS = {
         ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.arc(bx, by, pt.r, 0, Math.PI * 2); ctx.stroke();
       });
+
+      // Passing lineless foreground sunken wreckage & deep kelp silhouettes (1.22x parallax, sunken abyss only)
+      const fgOff = -Math.floor((cx * 1.22) % 920);
+      ctx.fillStyle = 'rgba(4, 12, 24, 0.68)';
+      for (let fx = fgOff - 920; fx < 1100; fx += 920) {
+        ctx.fillRect(fx + 140, 470, 26, 76);
+        ctx.fillRect(fx + 132, 466, 66, 11);
+        ctx.fillRect(fx + 168, 477, 14, 6);
+        ctx.fillRect(fx + 560, 448, 14, 98);
+        ctx.fillRect(fx + 544, 492, 92, 10);
+        for (let s = 0; s < 8; s++) {
+          const sw = Math.round(Math.sin(state.time * 1.7 + s * 0.45 + fx * 0.01) * (s * 1.5));
+          ctx.fillRect(fx + 760 + sw, 536 - s * 11, 6, 12);
+        }
+      }
 
       // 6) Draw Swimming Tank-Top 37号 + Dave-the-Diver Compact Floating O2 & Depth Gauge!
       const p = state.player;
@@ -7105,36 +7189,59 @@ window.V5_RPG_ASSETS = {
           const fx = Math.round(p.x - state.cameraX);
           ctx.drawImage(IMAGES.specialPoses, 2 * 96, 0, 96, 96, fx - 48, deckFootY - 90, 96, 96);
           const tipX = fx + 44, tipY = deckFootY - 62;
-          const lineEndX = tipX + 46 + Math.sin(state.time * 9) * 4;
-          const lineEndY = SEA_MAIN_Y + 34;
-          ctx.strokeStyle = 'rgba(226, 232, 240, 0.85)';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.quadraticCurveTo(tipX + 28, tipY + 42, lineEndX, lineEndY); ctx.stroke();
-          // Pixel red-white fishing bobber & 0-degree horizontal splash ripples
-          const bobDip = Math.round(Math.sin(state.time * 11) * 1.8);
-          const bxBob = Math.round(lineEndX), byBob = Math.round(lineEndY + bobDip);
-          ctx.fillStyle = '#ef4444';
-          ctx.fillRect(bxBob - 2, byBob - 4, 4, 3);
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillRect(bxBob - 2, byBob - 1, 4, 2);
-          const rPh = (state.time * 2.2) % 1;
-          const rW = Math.round(8 + rPh * 18);
-          ctx.fillStyle = `rgba(224, 242, 254, ${(0.72 * (1 - rPh)).toFixed(2)})`;
-          ctx.fillRect(bxBob - Math.floor(rW / 2), Math.round(lineEndY + 2), rW, 2);
+          const fg = state.fishingGame;
+          const inCrit = fg.active && fg.cursor >= fg.critStart && fg.cursor <= (fg.critStart + fg.critWidth);
+          const inZone = fg.active && fg.cursor >= fg.zoneStart && fg.cursor <= (fg.zoneStart + fg.zoneWidth);
+          const bitePulse = (inCrit || inZone) ? 1 : 0;
+          const lineEndX = tipX + 46 + Math.sin(state.time * (bitePulse ? 14 : 3.4)) * (bitePulse ? 5 : 2.5);
+          const lineEndY = SEA_MAIN_Y + 34 + Math.sin(state.time * (bitePulse ? 18 : 2.8)) * (bitePulse ? 3.2 : 1.5);
+          // Orion Blue-inspired catenary fishing line that snaps taut on bite
+          const sag = bitePulse ? 10 : 28;
+          ctx.strokeStyle = inCrit ? 'rgba(254, 240, 138, 0.96)' : (bitePulse ? 'rgba(110, 231, 183, 0.92)' : 'rgba(226, 232, 240, 0.85)');
+          ctx.lineWidth = bitePulse ? 1.5 : 1.15;
+          ctx.beginPath();
+          ctx.moveTo(tipX, tipY);
+          ctx.quadraticCurveTo((tipX + lineEndX) * 0.5 + (bitePulse ? 4 : 12), Math.max(tipY, lineEndY) + sag, lineEndX, lineEndY);
+          ctx.stroke();
 
-          if (state.fishingGame.active) {
-            const fg = state.fishingGame;
-            const inCrit = fg.cursor >= fg.critStart && fg.cursor <= (fg.critStart + fg.critWidth);
-            const inZone = fg.cursor >= fg.zoneStart && fg.cursor <= (fg.zoneStart + fg.zoneWidth);
+          // Dual expanding lineless water ripples & underwater approaching fish shadow
+          const bxBob = Math.round(lineEndX), byBob = Math.round(lineEndY);
+          for (let ri = 0; ri < 2; ri++) {
+            const rPh = (state.time * (bitePulse ? 2.4 : 1.05) + ri * 0.5) % 1;
+            const rW = Math.round(8 + rPh * (bitePulse ? 30 : 20));
+            ctx.fillStyle = `rgba(224, 242, 254, ${(0.72 * (1 - rPh)).toFixed(2)})`;
+            ctx.fillRect(bxBob - Math.floor(rW / 2), byBob + 2 + ri * 2, rW, 2);
+          }
+          const fishPhase = (state.time * (bitePulse ? 1.9 : 0.9)) % 1;
+          const approach = Math.sin(fishPhase * Math.PI);
+          const shX = Math.round(bxBob + (1 - approach) * 28 - 4);
+          const shY = Math.round(byBob + 12 + Math.cos(state.time * 4.5) * 1.5);
+          ctx.fillStyle = bitePulse ? 'rgba(10, 24, 40, 0.58)' : 'rgba(10, 24, 40, 0.36)';
+          ctx.fillRect(shX - 8, shY - 2, 16, 5);
+          ctx.fillRect(shX + 8, shY - 3, 5, 2);
+          ctx.fillRect(shX + 8, shY + 2, 5, 2);
+          // Sel-Out high-contrast bobber + bite cue tick
+          ctx.fillStyle = '#0f172a'; ctx.fillRect(bxBob - 3, byBob - 5, 6, 8);
+          ctx.fillStyle = '#ef4444'; ctx.fillRect(bxBob - 2, byBob - 4, 4, 3);
+          ctx.fillStyle = '#f8fafc'; ctx.fillRect(bxBob - 2, byBob - 1, 4, 3);
+          if (bitePulse) {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(bxBob - 1, byBob - 11, 2, 4);
+          }
+
+          if (fg.active) {
             const bw = 186, bh = 16;
             const bx = Math.max(12, Math.min(948 - bw, fx - Math.floor(bw / 2)));
             const by = deckFootY - 122;
-            ctx.fillStyle = inCrit ? '#231c0b' : (inZone ? '#0b221a' : '#0f1722');
-            ctx.fillRect(bx - 3, by - 18, bw + 6, bh + 22);
+            ctx.fillStyle = inCrit ? 'rgba(35, 28, 11, 0.95)' : (inZone ? 'rgba(11, 34, 26, 0.95)' : 'rgba(15, 23, 34, 0.94)');
+            ctx.fillRect(bx - 4, by - 19, bw + 8, bh + 24);
+            ctx.strokeStyle = inCrit ? '#fde047' : (inZone ? '#34d399' : '#475569');
+            ctx.lineWidth = 1;
+            ctx.strokeRect(bx - 3.5, by - 18.5, bw + 7, bh + 23);
             const rivetCol = inCrit ? '#fde047' : (inZone ? '#34d399' : '#d9a441');
             ctx.fillStyle = rivetCol;
-            ctx.fillRect(bx - 3, by - 18, 3, 3); ctx.fillRect(bx + bw, by - 18, 3, 3);
-            ctx.fillRect(bx - 3, by + bh + 1, 3, 3); ctx.fillRect(bx + bw, by + bh + 1, 3, 3);
+            ctx.fillRect(bx - 4, by - 19, 3, 3); ctx.fillRect(bx + bw + 1, by - 19, 3, 3);
+            ctx.fillRect(bx - 4, by + bh + 2, 3, 3); ctx.fillRect(bx + bw + 1, by + bh + 2, 3, 3);
             ctx.fillStyle = inCrit ? '#fef08a' : (inZone ? '#6ee7b7' : '#fde68a');
             ctx.font = 'bold 10px "Inter", "Noto Sans SC", sans-serif';
             ctx.textAlign = 'center';
@@ -7143,13 +7250,18 @@ window.V5_RPG_ASSETS = {
               ? `✦ 完美收竿 · ${fName}`
               : (inZone ? `收竿 · ${fName}` : `${fName}`);
             ctx.fillText(barTitle, bx + bw / 2, by - 5);
-            ctx.fillStyle = '#1e293b';
-            ctx.fillRect(bx, by, bw, bh);
-            ctx.fillStyle = '#10b981';
-            ctx.fillRect(bx + Math.round(fg.zoneStart * bw), by + 2, Math.round(fg.zoneWidth * bw), bh - 4);
-            ctx.fillStyle = '#fbbf24';
-            ctx.fillRect(bx + Math.round(fg.critStart * bw), by + 1, Math.round(fg.critWidth * bw), bh - 2);
+            ctx.fillStyle = '#0f172a'; ctx.fillRect(bx, by, bw, bh);
+            ctx.fillStyle = '#1e293b'; ctx.fillRect(bx + 1, by + 1, bw - 2, bh - 2);
+            const zx = bx + Math.round(fg.zoneStart * bw), zw = Math.round(fg.zoneWidth * bw);
+            ctx.fillStyle = '#059669'; ctx.fillRect(zx, by + 2, zw, bh - 4);
+            ctx.fillStyle = '#34d399'; ctx.fillRect(zx, by + 2, zw, 3);
+            const cxZ = bx + Math.round(fg.critStart * bw), cwZ = Math.round(fg.critWidth * bw);
+            ctx.fillStyle = '#d97706'; ctx.fillRect(cxZ, by + 1, cwZ, bh - 2);
+            ctx.fillStyle = '#fde047'; ctx.fillRect(cxZ, by + 1, cwZ, 3);
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+            for (let ti = 1; ti < 4; ti++) ctx.fillRect(bx + Math.round(bw * ti / 4), by + bh - 4, 1, 3);
             const cxNeedle = bx + Math.round(fg.cursor * bw);
+            ctx.fillStyle = '#090d14'; ctx.fillRect(cxNeedle - 3, by - 3, 6, bh + 6);
             ctx.fillStyle = inCrit ? '#fef08a' : (inZone ? '#6ee7b7' : '#f8fafc');
             ctx.fillRect(cxNeedle - 2, by - 2, 4, bh + 4);
           }
@@ -7408,23 +7520,6 @@ window.V5_RPG_ASSETS = {
         }
       }
 
-      // Warm amber overhead string-light halos at dusk/night along Tier 2 Atoll Market
-      if (state.clockMinutes >= 1080 || state.clockMinutes < 360) {
-        for (let lx = 2860; lx <= 3660; lx += 100) {
-          const sx = Math.round(lx - state.cameraX);
-          if (sx < -40 || sx > 1000) continue;
-          const ly = ATOLL_T2_Y - 122;
-          const flick = 0.78 + 0.22 * Math.sin(state.time * 4.5 + lx * 0.05);
-          const lg = ctx.createRadialGradient(sx, ly, 2, sx, ly, 28);
-          lg.addColorStop(0, `rgba(253, 224, 71, ${(0.38 * flick).toFixed(2)})`);
-          lg.addColorStop(1, 'rgba(253, 224, 71, 0)');
-          ctx.fillStyle = lg;
-          ctx.fillRect(sx - 28, ly - 28, 56, 56);
-          ctx.fillStyle = '#fef08a';
-          ctx.fillRect(sx - 1, ly - 1, 3, 3);
-        }
-      }
-
       if (IMAGES.tileConcrete) {
         // Crop top 24px solid riveted steel-concrete girder beam so bottom sits flush on pillars!
         for (let tx = 2760; tx < 4260; tx += 188) {
@@ -7469,6 +7564,20 @@ window.V5_RPG_ASSETS = {
           }
         }
       }
+      // Swaying steel/HDPE mooring buoys tethered to Tier 1 pontoon dock (ZERO wood)
+      [2235, 2745].forEach((bxWorld, idx) => {
+        const bsx = Math.round(bxWorld - state.cameraX);
+        if (bsx < -40 || bsx > 1000) return;
+        const sway = Math.sin(state.time * 2.6 + idx * 1.9) * 3;
+        const by = ATOLL_T1_Y + 54 + Math.round(Math.sin(state.time * 2.2 + idx) * 1.5);
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.72)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(bsx, ATOLL_T1_Y + 14); ctx.quadraticCurveTo(bsx + sway * 1.4, ATOLL_T1_Y + 36, bsx + sway, by); ctx.stroke();
+        const bxPos = Math.round(bsx + sway);
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(bxPos - 4, by - 4, 8, 7);
+        ctx.fillStyle = idx === 0 ? '#f97316' : '#38bdf8'; ctx.fillRect(bxPos - 3, by - 3, 6, 5);
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.35)'; ctx.fillRect(bxPos - 5, by + 3, 10, 1);
+      });
       const spX = Math.round(2558 - state.cameraX);
       if (spX > -40 && spX < 990) {
         ctx.fillStyle = '#334155'; ctx.fillRect(spX, ATOLL_T1_Y - 56, 4, 56);
@@ -7584,6 +7693,15 @@ window.V5_RPG_ASSETS = {
         for (let bx = 12; bx < 950; bx += 24) ctx.fillRect(bx, 124, 2, 2);
         ctx.fillStyle = '#070a0f'; ctx.fillRect(226, 118, 52, 17);
         ctx.fillStyle = '#475569'; ctx.fillRect(224, 131, 56, 3);
+        // Subtle cool storm-hatch rim glow spilling down the steel ladder opening
+        const hatchG = ctx.createLinearGradient(252, 134, 252, 330);
+        hatchG.addColorStop(0, 'rgba(148, 197, 253, 0.16)');
+        hatchG.addColorStop(1, 'rgba(148, 197, 253, 0)');
+        ctx.fillStyle = hatchG;
+        ctx.beginPath();
+        ctx.moveTo(226, 134); ctx.lineTo(278, 134);
+        ctx.lineTo(314, 330); ctx.lineTo(190, 330);
+        ctx.closePath(); ctx.fill();
         [406, 672].forEach((lx, idx) => {
           const swingX = Math.sin(state.time * 2.1 + idx * 1.1) * 14;
           const topY = 202 + swayY;
@@ -7821,6 +7939,33 @@ window.V5_RPG_ASSETS = {
         const hullTile = (col % 2 === 1) ? IMAGES.shipTilePorthole : IMAGES.shipTileSteel;
         if (hullTile) ctx.drawImage(hullTile, tx, deckY);
         if (IMAGES.shipTileBeam) ctx.drawImage(IMAGES.shipTileBeam, tx, deckY);
+      }
+      // Warm dusk rail rim lighting & dynamic orange bounce light from burning rival ship
+      {
+        const burn = !!state.flags.enemyPirateBurning;
+        const firePulse = burn ? (0.78 + Math.sin(state.time * 9.5) * 0.14 + Math.cos(state.time * 15.2) * 0.08) : 0.42;
+        const rimStartX = Math.round(280 - state.cameraX);
+        const rimW = 6 * 128;
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.fillStyle = burn
+          ? `rgba(251, 146, 60, ${(0.52 * firePulse).toFixed(3)})`
+          : 'rgba(253, 224, 171, 0.24)';
+        ctx.fillRect(rimStartX, deckY - 25, rimW, 2);
+        ctx.fillStyle = burn
+          ? `rgba(249, 115, 22, ${(0.34 * firePulse).toFixed(3)})`
+          : 'rgba(251, 191, 36, 0.14)';
+        ctx.fillRect(rimStartX, deckY, rimW, 3);
+        if (burn) {
+          const fgX = ex + 128;
+          const bGrad = ctx.createRadialGradient(fgX, deckY - 12, 16, fgX, deckY - 12, 260);
+          bGrad.addColorStop(0, `rgba(249, 115, 22, ${(0.28 * firePulse).toFixed(3)})`);
+          bGrad.addColorStop(0.55, `rgba(234, 88, 12, ${(0.14 * firePulse).toFixed(3)})`);
+          bGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+          ctx.fillStyle = bGrad;
+          ctx.fillRect(Math.max(0, fgX - 260), Math.max(0, deckY - 140), 520, 240);
+        }
+        ctx.restore();
       }
 
       // 3) Armored Pirate Twin-Smokestack Bridge Superstructure seated FLUSH on deckY (worldX = 710 .. 906)
@@ -8441,19 +8586,33 @@ window.V5_RPG_ASSETS = {
         ctx.fillRect(hx - 34, hy - 34, 68, 68);
       }
 
-      // 9) Regional Waterline Refraction + Live Sailing Bow Spray, Stern Propeller Foam & Exhaust Puffs
+      // 9) Regional Waterline Refraction + Hull Contact AO + Live Sailing Bow Spray, Stern Propeller Foam & Exhaust Puffs
       const wl = deckY + 114;
       const isSailing = sb.targetMapX !== null && sb.targetMapY !== null;
       const th = REGION_THEMES[sb.regionThemeKey] || REGION_THEMES.atoll_bay;
+      const hullLeftX = geo.x0 + 24;
+      const hullRightX = geo.cabinX0 + geo.cols * 128 + 118;
+      const aoG = ctx.createLinearGradient(0, wl - 2, 0, wl + 18);
+      aoG.addColorStop(0, 'rgba(4, 12, 22, 0.42)');
+      aoG.addColorStop(1, 'rgba(4, 12, 22, 0)');
+      ctx.fillStyle = aoG;
+      ctx.fillRect(hullLeftX - 8, wl - 2, (hullRightX - hullLeftX) + 16, 20);
       const subG = ctx.createLinearGradient(0, wl, 0, 540);
       subG.addColorStop(0, th.subTop);
-      subG.addColorStop(1, 'rgba(6, 18, 30, 0.86)');
+      subG.addColorStop(0.5, 'rgba(10, 32, 48, 0.72)');
+      subG.addColorStop(1, 'rgba(6, 18, 30, 0.88)');
       ctx.fillStyle = subG;
       ctx.fillRect(0, wl, 960, 540 - wl);
-      ctx.fillStyle = th.foam;
-      const foamShift = isSailing ? Math.floor((state.time * 88) % 18) : 0;
-      for (let wx = -foamShift; wx < 980; wx += 18) {
-        ctx.fillRect(wx, wl + Math.round(Math.sin(state.time * (isSailing ? 5.5 : 3) + wx * 0.05) * 1.5), 11, 2);
+      const foamShift = isSailing ? Math.floor((state.time * 88) % 24) : 0;
+      for (let wx = -foamShift; wx < 980; wx += 24) {
+        const onHull = wx >= hullLeftX - 10 && wx <= hullRightX + 10;
+        const wy = wl + Math.round(Math.sin(state.time * (isSailing ? 5.5 : 2.8) + wx * 0.05) * (onHull ? 1.0 : 1.5));
+        ctx.fillStyle = onHull ? 'rgba(224, 242, 254, 0.66)' : th.foam;
+        ctx.fillRect(wx, wy, onHull ? 16 : 8 + (Math.abs(wx) % 6), onHull ? 3 : 1);
+        if (onHull) {
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.26)';
+          ctx.fillRect(wx + 2, wy + 3, 12, 2);
+        }
       }
       if (isSailing) {
         const bowWaterX = geo.cabinX0 + geo.cols * 128 + 118;
@@ -8591,7 +8750,7 @@ window.V5_RPG_ASSETS = {
       const isUnderwater = state.segment === 'seg1_dive';
       const isIndoorBrig = state.segment === 'seg3_pirate' && state.piratePlane === 'brig';
       const isIndoorLab = state.segment === 'seg1_lab' && state.player.x < 1050;
-      const rainCount = (isUnderwater || isIndoorBrig) ? 0 : (isIndoorLab ? 18 : (state.segment === 'seg1_lab' ? 74 : w.rain));
+      const rainCount = (isUnderwater || isIndoorBrig || isIndoorLab) ? 0 : (state.segment === 'seg1_lab' ? 74 : w.rain);
 
       if (rainCount > 0) {
         ctx.strokeStyle = 'rgba(186, 230, 253, 0.34)';
@@ -8668,8 +8827,11 @@ window.V5_RPG_ASSETS = {
           drawWarmHalo(geo.helmX - 4, geo.upperDeckY - 34 + bob, 42);
         } else if (state.segment === 'seg2_homeland') {
           drawWarmHalo(Math.round(state.skiff.x - 180 - state.cameraX), SEA_MAIN_Y - 122, 46);
-          [2148, 2530, 2970, 2410, 2860].forEach((lx) => drawWarmHalo(Math.round(lx - state.cameraX), ATOLL_T1_Y - 62, 72));
-          [2975, 3355, 3840].forEach((lx) => drawWarmHalo(Math.round(lx - state.cameraX), ATOLL_T2_Y - 54, 78));
+          drawWarmHalo(Math.round(2172 - state.cameraX), ATOLL_T1_Y - 62, 68);
+          for (let lx = 2915; lx < 4050; lx += 220) {
+            drawWarmHalo(Math.round(lx - state.cameraX), ATOLL_T2_Y - 163, 56);
+          }
+          [2975, 3355, 3840].forEach((lx) => drawWarmHalo(Math.round(lx - state.cameraX), ATOLL_T2_Y - 54, 72));
           drawWarmHalo(Math.round(3720 - state.cameraX), ATOLL_T3_Y - 46, 56);
         }
         ctx.restore();
